@@ -215,6 +215,21 @@ for template_dir in "${template_dirs[@]}"; do
 done
 shopt -u nullglob
 
+# ------------------------------------------------------- 重建页面包同步（rebuild/）
+# 170 个前台的多页面静态版（约 1688 个文件）在 rebuild/<slug>/ 下，已入库 git。
+# app 找页面时优先 rebuild/，其次 sources/：不装 rebuild 时后台「添加项目」后
+# 页面列表只剩 sources/ 里的 2 页，表现为「部署不完整」。
+if [[ -d "$SOURCE_DIR/rebuild" ]]; then
+  rm -rf "$APP_DIR/rebuild"
+  cp -a "$SOURCE_DIR/rebuild" "$APP_DIR/rebuild"
+  find "$APP_DIR/rebuild" -type d -exec chmod 0755 {} +
+  find "$APP_DIR/rebuild" -type f -exec chmod 0644 {} +
+  chown -R root:root "$APP_DIR/rebuild"
+  log "重建页面包已安装：$(find "$APP_DIR/rebuild" -mindepth 1 -maxdepth 1 -type d | wc -l) 个站"
+else
+  warn "安装包不完整：rebuild/ 目录缺失（页面列表会缺页）"
+fi
+
 # ------------------------------------------------------------------ 系统组件
 install -o root -g root -m 0755 "$SOURCE_DIR/ops/gateway-domain-helper" /usr/local/sbin/gateway-domain-helper
 
