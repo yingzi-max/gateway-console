@@ -230,6 +230,20 @@ else
   warn "安装包不完整：rebuild/ 目录缺失（页面列表会缺页）"
 fi
 
+# ------------------------------------------------------- 页面预览图同步（previews/）
+# 后台「页面顺序」弹窗的缩略图：预渲染截图随仓库分发，重装后弹窗不再裂图。
+# 某页缺图时后端返回占位图兜底，所以这里缺目录只警告不中断。
+if [[ -d "$SOURCE_DIR/previews" ]]; then
+  install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$DATA_DIR/previews"
+  cp -a "$SOURCE_DIR/previews/." "$DATA_DIR/previews/"
+  find "$DATA_DIR/previews" -type d -exec chmod 0755 {} +
+  find "$DATA_DIR/previews" -type f -exec chmod 0644 {} +
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR/previews"
+  log "页面预览图已安装：$(find "$DATA_DIR/previews" -type f | wc -l) 张"
+else
+  warn "安装包不完整：previews/ 目录缺失（页面顺序弹窗将显示占位图）"
+fi
+
 # ------------------------------------------------------------------ 系统组件
 install -o root -g root -m 0755 "$SOURCE_DIR/ops/gateway-domain-helper" /usr/local/sbin/gateway-domain-helper
 

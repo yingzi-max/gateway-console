@@ -8,6 +8,7 @@ import collections
 import base64
 import hashlib
 import hmac
+import html
 import json
 import mimetypes
 import os
@@ -3411,7 +3412,19 @@ class Handler(BaseHTTPRequestHandler):
                 picked = (cand, ctype)
                 break
         if not picked:
-            return self.json(404, {"error": "该页面暂无预览图"})
+            # 没有预渲染截图时给一张占位图，保证弹窗里永远有图可看，
+            # 而不是裂图 / 404 —— 真实截图由 previews/<slug>/ 提供。
+            label = html.escape(name[:60]) or "page"
+            svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="412" height="200">'
+                '<rect width="100%" height="100%" fill="#f2f4f7"/>'
+                '<text x="50%" y="45%" text-anchor="middle" font-family="sans-serif" '
+                f'font-size="20" fill="#5d6b66">{label}</text>'
+                '<text x="50%" y="72%" text-anchor="middle" font-family="sans-serif" '
+                'font-size="14" fill="#9aa3a0">预览图暂缺</text>'
+                '</svg>'
+            ).encode()
+            return self.send_blob(svg, "image/svg+xml", cache="max-age=300")
         return self.send_blob(picked[0].read_bytes(), picked[1], cache="max-age=300")
 
     def send_attachment(self, filename: str, body: bytes, content_type: str = "text/csv; charset=utf-8"):
