@@ -137,7 +137,9 @@ dialog form{max-height:90vh;overflow:auto}
 .row-actions .pool-cert{border:1px solid var(--line);background:transparent;color:#606570;border-radius:6px;padding:3px 8px;font-size:11px}
 @media (max-width:900px){.pool-grid{grid-template-columns:1fr}}
 
-/* ---- 向导布局修正：单面板占满、池上下排列、对齐统一 ---- */
+
+
+/* ---- 鍚戝甯冨眬淇锛氬崟闈㈡澘鍗犳弧銆佹睜涓婁笅鎺掑垪銆佸榻愮粺涓� ---- */
 #projectConfigDialog{width:min(760px,calc(100% - 28px))}
 .config-grid{grid-template-columns:1fr;padding:20px 22px 30px}
 .pool-grid{grid-template-columns:1fr;gap:14px}
