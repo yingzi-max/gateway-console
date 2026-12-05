@@ -118,3 +118,21 @@ dialog form{max-height:90vh;overflow:auto}
   background: #eef2ff; color: #4338ca; white-space: nowrap;
 }
 .device-none { font-size: 12px; color: #b0b3bd; }
+
+.pool-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pool-block{border:1px solid var(--line);border-radius:8px;padding:12px}
+.pool-head{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.pool-head b{font-size:13px;color:#1a3c34}
+.pool-head small{font-size:11px;color:#92959e}
+.pool-list{min-height:60px;max-height:220px;overflow:auto}
+.pool-empty{margin:6px 0;font-size:12px;color:#92959e}
+.dot-green,.dot-red,.dot-purple{display:inline-block;width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+.dot-green{background:#2ecc71}
+.dot-red{background:#e74c3c}
+.dot-purple{background:#9b59b6}
+.config-domain-row{gap:8px}
+.pool-domain-name{flex:1;word-break:break-all}
+.pool-domain-name small{color:#92959e}
+.row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.row-actions .pool-cert{border:1px solid var(--line);background:transparent;color:#606570;border-radius:6px;padding:3px 8px;font-size:11px}
+@media (max-width:900px){.pool-grid{grid-template-columns:1fr}}

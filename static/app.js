@@ -321,20 +321,7 @@ async function loadFrontend() {
     state.catalog = projects.catalog;
     $('#projectList').innerHTML = state.projects.map(item => renderProjectCard(item, settings)).join('');
     fillClientFilter(CLIENT_TYPES.map(client => ({ client_type: client, label: CLIENT_LABELS[client] })));
-    $('#domainList').innerHTML = state.domains.length ? state.domains.map(item => {
-    const isRedirect = item.role === 'redirect';
-    const href = isRedirect
-      ? `https://${escapeHtml(item.domain)}/`
-      : `https://${escapeHtml(item.domain)}/${escapeHtml(item.frontend_entry || settings.frontend_entry || 'logo.gif')}`;
-    const label = isRedirect
-      ? '<small>中转域名（302 跳到当前健康落地域名）</small>'
-      : `<small>${escapeHtml(item.project_name || '未关联项目')}</small>`;
-    const cert = isRedirect
-      ? '<span class="cert-active">HTTPS 已启用</span>'
-      : `<span class="cert-${item.certificate_status}">${item.certificate_status === 'active' ? 'HTTPS 已启用' : item.certificate_status === 'failed' ? '申请失败' : '待申请 HTTPS'}</span>`;
-    return `<article class="domain-item"><span><b><a href="${href}" target="_blank" rel="noreferrer">${href}</a></b>${label}</span>${cert}</article>`;
-  }).join('') : '<div class="empty-state" style="padding:30px"><p>还没有配置域名</p></div>';
-    renderCatalog(state.catalog);
+      renderCatalog(state.catalog);
   } catch (error) { toast(error.message, true); }
 }
 
@@ -515,22 +502,12 @@ function ensureRedirectLinksField(form, projectId) {
     const remove = event.target.closest('.remove-redirect-link'); if (!remove) return;
     const links = readRedirectLinks(form); links.splice(Number(remove.dataset.index), 1); renderRedirectLinks(form, links.length ? links : [{ url: '', limit: 0 }]);
   });
-  const previous = $('.wizard-actions .secondary', form); const primary = $('.wizard-actions .primary', form);
+  const previous = $('.wizard-actions .wizard-prev', form); const nextBtn = $('.wizard-actions .wizard-next', form);
   previous.addEventListener('click', () => setConfigStep(form, Number(form.dataset.configStep || 1) - 1));
-  primary.addEventListener('click', async event => {
-    const step = Number(form.dataset.configStep || 1);
-    if (step === 1) { event.preventDefault(); setConfigStep(form, 2); return; }
-    if (step !== 2) return;
+  nextBtn.addEventListener('click', event => {
     event.preventDefault();
-    if (!form.reportValidity()) return;
-    primary.disabled = true; primary.textContent = '保存中...';
-    try {
-      await api('/api/settings', { method: 'POST', body: JSON.stringify({ redirect_links: readRedirectLinks(form) }) });
-      state.settings = await api('/api/settings');
-      renderRedirectLinks(form, state.settings.redirect_links || []);
-      setConfigStep(form, 3); toast('跳转链接已保存');
-    } catch (error) { setConfigStep(form, 2); toast(error.message, true); }
-    finally { primary.disabled = false; }
+    const step = Number(form.dataset.configStep || 1);
+    if (step < 4) setConfigStep(form, step + 1);
   });
 }
 
@@ -553,32 +530,41 @@ function renderRedirectLinks(form, links) {
 }
 
 function setConfigStep(form, requestedStep) {
-  const step = Math.min(3, Math.max(1, requestedStep)); form.dataset.configStep = step;
-  $$('.domain-panel, .access-panel', form).forEach(panel => panel.classList.toggle('hidden', step !== 1));
-  $('.frontend-step-panel', form).classList.toggle('hidden', step !== 2);
-  $('.config-summary-panel', form).classList.toggle('hidden', step !== 3);
-  $('.config-grid', form).classList.toggle('single-panel', step > 1);
+  const step = Math.min(4, Math.max(1, requestedStep)); form.dataset.configStep = step;
+  $('.domain-panel', form).classList.toggle('hidden', step !== 1);
+  $('.access-panel', form).classList.toggle('hidden', step !== 2);
+  const fsp = $('.frontend-step-panel', form); if (fsp) fsp.classList.toggle('hidden', step !== 3);
+  $('.config-summary-panel', form).classList.toggle('hidden', step !== 4);
   $$('.wizard-step', form).forEach((item, index) => { item.classList.toggle('active', index === step - 1); item.classList.toggle('complete', index < step - 1); });
-  const headings = [['配置前台源码','域名、访问策略和前台入口统一在这里设置。'],['前台配置','设置模板的多个跳转链接和点击切换次数。'],['确认配置','确认域名、访问入口和跳转链接后保存。']];
+  const headings = [['域名管理','中转池与落地池：绿=正常在轮换，红=被拦，紫=未申请证书。'],['访问配置','防红与设备拦截策略。'],['前台配置','模板跳转链接与页面顺序。'],['确认配置','确认后保存访问配置与前台配置。']];
   $('.config-heading h3', form).textContent = headings[step - 1][0]; $('.config-heading>p:last-child', form).textContent = headings[step - 1][1];
-  const previous = $('.wizard-actions .secondary', form); const primary = $('.wizard-actions .primary', form); previous.disabled = step === 1; primary.textContent = step === 3 ? '保存并完成 →' : step === 2 ? '保存链接并下一步 →' : '下一步 →';
-  if (step === 3) renderConfigSummary(form);
+  const previous = $('.wizard-actions .wizard-prev', form); const nextBtn = $('.wizard-actions .wizard-next', form); const submitBtn = $('.wizard-actions .wizard-submit', form);
+  if (previous) previous.disabled = step === 1;
+  if (nextBtn) nextBtn.classList.toggle('hidden', step === 4);
+  if (submitBtn) submitBtn.classList.toggle('hidden', step !== 4);
+  if (step === 4) renderConfigSummary(form);
   $('.config-grid', form).scrollTop = 0;
 }
 
 function renderConfigSummary(form) {
-  const domains = JSON.parse(form.dataset.pendingDomains || '[]'); const links = readRedirectLinks(form); const entry = form.elements.frontend_entry.value.trim().replace(/^\/+/, '') || 'logo.gif';
-  $('.config-summary-panel', form).innerHTML = `<h4>配置确认</h4><div class="config-summary-grid"><div><span>域名</span><strong>${domains.length}</strong><small>${escapeHtml(domains.join('、') || '未添加')}</small></div><div><span>前台入口</span><strong>/${escapeHtml(entry)}</strong><small>访问时自动记录 IP、UA 和时间</small></div><div><span>跳转链接</span><strong>${links.length}</strong><small>${links.length ? '按设置的点击上限依次切换' : '保留模板原始链接'}</small></div></div>`;
+  const links = readRedirectLinks(form);
+  const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+  $('.summary-landing', form).textContent = state.domains.filter(i => i.project_id === projectId && i.role === 'landing').length;
+  $('.summary-redirect', form).textContent = state.domains.filter(i => i.project_id === projectId && i.role === 'redirect').length;
+  $('.summary-entry', form).textContent = '/' + ((form.elements.frontend_entry.value || '').trim().replace(/^\/+/, '') || 'logo.gif');
+  const linksEl = $('.summary-links', form);
+  if (linksEl) linksEl.textContent = links.length;
 }
 
 function fillProjectConfig(projectId) {
   const form = $('#projectConfigForm'); const domains = state.domains.filter(item => item.project_id === Number(projectId)); const settings = state.settings;
   ensureRedirectLinksField(form, Number(projectId));
-  form.elements.project_id.value = projectId; form.dispatchEvent(new CustomEvent('pageorder-project', { detail: Number(projectId), bubbles: true })); form.elements.domains.value = domains.map(item => item.domain).join('\n');
-  form.dataset.pendingDomains = JSON.stringify(domains.map(item => item.domain));
-  form.dataset.originalDomains = JSON.stringify(Object.fromEntries(domains.map(item => [item.domain, item.frontend_entry || 'logo.gif'])));
-  form.elements.frontend_entry.value = domains[0]?.frontend_entry || settings.frontend_entry || 'logo.gif';
-  renderConfigDomains(form); form.elements.ipregistry_enabled.checked = Boolean(settings.ipregistry_enabled);
+  form.elements.project_id.value = projectId; form.dispatchEvent(new CustomEvent('pageorder-project', { detail: Number(projectId), bubbles: true }));
+  form.dataset.currentProjectId = String(projectId);
+  const firstLanding = domains.find(item => item.role === 'landing');
+  form.dataset.originalEntry = firstLanding?.frontend_entry || settings.frontend_entry || 'logo.gif';
+  form.elements.frontend_entry.value = form.dataset.originalEntry;
+  renderPools(form); form.elements.ipregistry_enabled.checked = Boolean(settings.ipregistry_enabled);
   form.elements.browser_lang_check.checked = Boolean(settings.browser_lang_check);
   form.elements.browser_lang_whitelist.value = (settings.browser_lang_whitelist || []).join(', ');
   form.elements.browser_tz_check.checked = Boolean(settings.browser_tz_check);
@@ -592,22 +578,46 @@ function fillProjectConfig(projectId) {
   setConfigStep(form, 1);
   $('#projectConfigDialog').showModal();
 }
-function renderConfigDomains(form) {
-  const domains = JSON.parse(form.dataset.pendingDomains || '[]'); const list = $('.config-domain-list', form);
-  const entry = (form.elements.frontend_entry?.value || '').trim().replace(/^\/+/, '');
-  list.innerHTML = domains.length ? domains.map(domain => `<div class="config-domain-row"><span>${escapeHtml(domain + (entry ? '/' + entry : ''))}</span><button type="button" data-domain="${escapeHtml(domain)}">删除</button></div>`).join('') : '<p>保存后配置的域名会显示在这里</p>';
+function poolRows(form, role) {
+  const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+  const domains = state.domains.filter(item => item.project_id === projectId && item.role === role);
+  if (!domains.length) return '<p class="pool-empty">还没有' + (role === 'redirect' ? '中转' : '落地') + '域名</p>';
+  return domains.map(item => {
+    let dot = 'dot-green', title = '正常';
+    if (item.certificate_status !== 'active') { dot = 'dot-purple'; title = '未申请证书'; }
+    if (role === 'landing') {
+      if (item.health_red) { dot = 'dot-red'; title = '已被黑名单收录，已踢出轮换'; }
+      else if (item.health_pending && item.health_pending.length) { title = '首次命中待确认（' + item.health_pending.join(',') + '）'; }
+      else if (item.health_active) { title = '当前接收流量'; }
+    }
+    const certBtn = item.certificate_status === 'active' ? '' : `<button type="button" class="secondary small pool-cert" data-domain="${escapeHtml(item.domain)}">申请证书</button>`;
+    return `<div class="config-domain-row"><span class="${dot}" title="${escapeHtml(title)}"></span><span class="pool-domain-name">${escapeHtml(item.domain)}${role === 'landing' ? ' <small>/' + escapeHtml(item.frontend_entry || 'logo.gif') + '</small>' : ''}</span><span class="row-actions">${certBtn}<button type="button" class="icon-button pool-del" data-domain="${escapeHtml(item.domain)}" title="删除域名">×</button></span></div>`;
+  }).join('');
+}
+function renderPools(form) {
+  $('.pool-list[data-pool-role="redirect"]', form).innerHTML = poolRows(form, 'redirect');
+  $('.pool-list[data-pool-role="landing"]', form).innerHTML = poolRows(form, 'landing');
+  const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+  $('.summary-landing', form).textContent = state.domains.filter(i => i.project_id === projectId && i.role === 'landing').length;
+  $('.summary-redirect', form).textContent = state.domains.filter(i => i.project_id === projectId && i.role === 'redirect').length;
+  $('.summary-entry', form).textContent = '/' + ((form.elements.frontend_entry.value || '').trim().replace(/^\/+/, '') || 'logo.gif');
 }
 async function saveProjectConfig(event) {
-  event.preventDefault(); const form = event.currentTarget; const domains = [...new Set(form.elements.domains.value.split(/\s+/).map(item => item.trim().toLowerCase()).filter(Boolean))]; const values = {};
+  event.preventDefault(); const form = event.currentTarget;
+  if (Number(form.dataset.configStep || 1) !== 4) return;
+  const values = {};
   ['country_whitelist','country_blacklist','redirect_url','frontend_entry'].forEach(name => values[name] = form.elements[name].value.trim()); values.redirect_links = readRedirectLinks(form); ['block_desktop','block_ios','block_android','ipregistry_enabled','browser_lang_check','browser_tz_check'].forEach(name => values[name] = form.elements[name].checked); values.browser_lang_whitelist = form.elements['browser_lang_whitelist'].value.split(/[\s,]+/).map(s => s.trim()).filter(Boolean); values.browser_tz_whitelist = form.elements['browser_tz_whitelist'].value.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
   values.blocked_ip_types = $$('[name="blocked_ip_types"]:checked', form).map(el => el.value); values.blocked_threats = $$('[name="blocked_threats"]:checked', form).map(el => el.value);
   try {
     await api('/api/settings', { method: 'POST', body: JSON.stringify(values) });
-    const original = JSON.parse(form.dataset.originalDomains || '{}'); const entry = values.frontend_entry.replace(/^\/+/, '') || 'logo.gif';
-    const domainsToConfigure = domains.filter(domain => !Object.prototype.hasOwnProperty.call(original, domain) || original[domain] !== entry);
-    for (const domain of domainsToConfigure) await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, frontend_entry: entry, project_id: Number(form.elements.project_id.value) }) });
-    const domainsToDelete = Object.keys(original).filter(domain => !domains.includes(domain));
-    for (const domain of domainsToDelete) await api(`/api/domains/${encodeURIComponent(domain)}`, { method: 'DELETE' });
+    const entry = values.frontend_entry.replace(/^\/+/, '') || 'logo.gif';
+    const original = form.dataset.originalEntry || 'logo.gif';
+    if (entry !== original) {
+      const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+      for (const d of state.domains.filter(i => i.project_id === projectId && i.role === 'landing')) {
+        await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain: d.domain, frontend_entry: entry, project_id: projectId }) });
+      }
+    }
     $('#projectConfigDialog').close(); toast('前台配置已保存'); loadFrontend();
   } catch (error) { toast(error.message, true); }
 }
@@ -628,17 +638,45 @@ $('#clearEvents').addEventListener('click', async () => {
 });
 $$('.tabs button').forEach(button => button.addEventListener('click', () => { $$('.tabs button').forEach(el => el.classList.toggle('active', el === button)); $$('.tab-panel').forEach(el => el.classList.toggle('active', el.id === `${button.dataset.tab}Tab`)); }));
 $('#openImport').addEventListener('click', () => $('#importDialog').showModal()); $('#manualInstall').addEventListener('click', () => $('#importDialog').showModal()); $('#saveSettings').addEventListener('click', saveSettings); $('#projectConfigForm').addEventListener('submit', saveProjectConfig);
-$('#openRedirectDomain').addEventListener('click', () => $('#redirectDomainDialog').showModal());
-$('#redirectDomainForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const domain = form.elements.domain.value.trim().toLowerCase();
-  if (!domain) return;
-  try {
-    await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, role: 'redirect', upstream_port: 80, frontend_entry: 'logo.gif' }) });
-    form.reset(); $('#redirectDomainDialog').close(); toast('中转域名已添加，正在配置 Nginx');
-    loadFrontend();
-  } catch (error) { toast(error.message, true); }
+$('#projectConfigForm').addEventListener('click', async event => {
+  const form = $('#projectConfigForm');
+  const addBtn = event.target.closest('.pool-add-btn');
+  if (addBtn) {
+    const role = addBtn.dataset.poolRole;
+    const input = $('.pool-add-input[data-pool-role="' + role + '"]', form);
+    const domain = (input.value || '').trim().toLowerCase();
+    if (!domain) return toast('请输入域名', true);
+    const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+    addBtn.disabled = true;
+    try {
+      await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, role, project_id: projectId, upstream_port: 80, frontend_entry: form.elements.frontend_entry.value.trim().replace(/^\/+/, '') || 'logo.gif' }) });
+      input.value = ''; toast(role === 'redirect' ? '中转域名已添加' : '落地域名已添加');
+      const items = await api('/api/domains'); state.domains = items.items; renderPools(form); renderProjectCards();
+    } catch (error) { toast(error.message, true); }
+    finally { addBtn.disabled = false; }
+    return;
+  }
+  const delBtn = event.target.closest('.pool-del');
+  if (delBtn) {
+    const domain = delBtn.dataset.domain;
+    if (!confirm('删除域名 ' + domain + '？对应的 nginx 配置会一并移除。')) return;
+    try {
+      await api('/api/domains/' + encodeURIComponent(domain), { method: 'DELETE' });
+      toast('域名已删除');
+      const items = await api('/api/domains'); state.domains = items.items; renderPools(form); renderProjectCards();
+    } catch (error) { toast(error.message, true); }
+    return;
+  }
+  const certBtn = event.target.closest('.pool-cert');
+  if (certBtn) {
+    const domain = certBtn.dataset.domain; certBtn.disabled = true; certBtn.textContent = '申请中...';
+    try {
+      await api('/api/certificates', { method: 'POST', body: JSON.stringify({ domain }) });
+      toast('证书申请完成');
+      const items = await api('/api/domains'); state.domains = items.items; renderPools(form); renderProjectCards();
+    } catch (error) { toast(error.message, true); }
+    finally { certBtn.disabled = false; certBtn.textContent = '申请证书'; }
+  }
 });
 $('#orderSyncDevice').addEventListener('click', () => syncDevices(null));
 $('#deviceSyncBtn').addEventListener('click', () => syncDevices($('#deviceSyncResult')));
@@ -774,22 +812,7 @@ $('#projectList').addEventListener('click', async event => {
   if (button.classList.contains('project-cert')) { const domains = state.domains.filter(item => item.project_id === id); if (!domains.length) return toast('请先在配置中添加域名', true); const pending = domains.filter(item => item.certificate_status !== 'active'); if (!pending.length) return toast('全部域名均已启用 HTTPS'); button.disabled = true; const failures = []; let succeeded = 0; for (const domain of pending) { try { await api('/api/certificates', { method: 'POST', body: JSON.stringify({ domain: domain.domain }) }); succeeded++; } catch (error) { failures.push(`${domain.domain}: ${error.message}`); } } await loadFrontend(); if (failures.length) toast(`成功 ${succeeded} 个，失败 ${failures.length} 个：${failures.join('；')}`, true); else toast(`已为 ${succeeded} 个域名申请 HTTPS 证书`); }
   if (button.classList.contains('danger-link')) { if (!confirm(`确定删除“${project?.name || ''}”吗？服务器源码文件不会被删除。`)) return; try { await api(`/api/projects/${id}`, { method: 'DELETE' }); toast('源码记录已删除'); loadFrontend(); } catch (error) { toast(error.message, true); } }
 });
-$('#addConfigDomain').addEventListener('click', () => { const form = $('#projectConfigForm'); const domains = form.elements.domains.value.split(/\s+/).map(item => item.trim().toLowerCase()).filter(Boolean); const current = JSON.parse(form.dataset.pendingDomains || '[]'); form.dataset.pendingDomains = JSON.stringify([...new Set([...current, ...domains])]); form.elements.domains.value = JSON.parse(form.dataset.pendingDomains).join('\n'); renderConfigDomains(form); });
-$('#projectConfigForm').elements?.frontend_entry?.addEventListener('input', () => renderConfigDomains($('#projectConfigForm')));
-$('.config-domain-list').addEventListener('click', async event => {
-  const button = event.target.closest('button[data-domain]'); if (!button) return;
-  const form = $('#projectConfigForm'); const domain = button.dataset.domain; const original = JSON.parse(form.dataset.originalDomains || '{}'); const persisted = Object.prototype.hasOwnProperty.call(original, domain);
-  if (persisted) {
-    if (!confirm(`确定删除域名 ${domain} 吗？对应的服务器域名入口也会同步删除。`)) return;
-    button.disabled = true;
-    try {
-      await api(`/api/domains/${encodeURIComponent(domain)}`, { method: 'DELETE' });
-      state.domains = state.domains.filter(item => item.domain !== domain); delete original[domain]; form.dataset.originalDomains = JSON.stringify(original);
-    } catch (error) { button.disabled = false; return toast(error.message, true); }
-  }
-  const domains = JSON.parse(form.dataset.pendingDomains || '[]').filter(item => item !== domain); form.dataset.pendingDomains = JSON.stringify(domains); form.elements.domains.value = domains.join('\n'); renderConfigDomains(form);
-  if (persisted) { await loadFrontend(); toast(`域名 ${domain} 及服务器入口已删除`); }
-});
+$('#projectConfigForm').elements?.frontend_entry?.addEventListener('input', () => { const form = $('#projectConfigForm'); $('.summary-entry', form).textContent = '/' + ((form.elements.frontend_entry.value || '').trim().replace(/^\/+/, '') || 'logo.gif'); });
 $('#projectList').addEventListener('click', async event => {
   const button = event.target.closest('.copy-address'); if (!button) return;
   try { await navigator.clipboard.writeText(button.dataset.address); toast('地址已复制'); } catch (_) { toast('当前浏览器不允许复制地址', true); }

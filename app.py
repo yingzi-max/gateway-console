@@ -3174,6 +3174,26 @@ def kit_unlock_script() -> bytes:
     return ("<script>" + script + "</script>").encode()
 
 
+def load_redcheck_status() -> dict:
+    """读防红监测状态文件，返回 {domain: {red, pending, active}}；读不到返回空。"""
+    try:
+        with open("/var/www/redcheck/status.json", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    active = str(data.get("active") or "")
+    out = {}
+    for d, info in (data.get("domains") or {}).items():
+        if not isinstance(info, dict):
+            continue
+        out[d] = {
+            "red": bool(info.get("red")),
+            "pending": list(info.get("pending") or []),
+            "active": d == active,
+        }
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     # GET 只读接口分组：日志/统计类与后台配置类分开，避免 do_GET 里堆几十个 if。
     _API_READ_PATHS = frozenset({
@@ -3471,7 +3491,14 @@ class Handler(BaseHTTPRequestHandler):
     def api_admin_get(self, path, query):
         """后台配置类只读接口。"""
         if path == "/api/domains":
-            return self.json(200, {"items": STORE.domains()})
+            items = STORE.domains()
+            health = load_redcheck_status()
+            for item in items:
+                h = health.get(item.get("domain") or "", {})
+                item["health_red"] = h.get("red", False)
+                item["health_pending"] = h.get("pending", [])
+                item["health_active"] = h.get("active", False)
+            return self.json(200, {"items": items})
         if path == "/api/pages":
             slug = (query.get("project") or [""])[0]
             if not slug:
