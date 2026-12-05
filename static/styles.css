@@ -134,6 +134,8 @@ dialog form{max-height:90vh;overflow:auto}
 .config-domain-row{gap:8px}
 .pool-domain-name{flex:1;word-break:break-all}
 .pool-domain-name small{color:#92959e}
+.pool-copy{cursor:pointer}
+.pool-copy:hover{color:#1a3c34;text-decoration:underline}
 .row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .row-actions .pool-cert{border:1px solid var(--line);background:transparent;color:#606570;border-radius:6px;padding:3px 8px;font-size:11px}
 @media (max-width:900px){.pool-grid{grid-template-columns:1fr}}

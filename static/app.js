@@ -579,6 +579,30 @@ function fillProjectConfig(projectId) {
   setConfigStep(form, 1);
   $('#projectConfigDialog').showModal();
 }
+async function copyText(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) return true;
+  } catch (_) {}
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
 function poolRows(form, role) {
   const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
   const domains = state.domains.filter(item => item.project_id === projectId && item.role === role);
@@ -592,7 +616,10 @@ function poolRows(form, role) {
       else if (item.health_active) { title = '当前接收流量'; }
     }
     const certBtn = item.certificate_status === 'active' ? '' : `<button type="button" class="secondary small pool-cert" data-domain="${escapeHtml(item.domain)}">申请证书</button>`;
-    return `<div class="config-domain-row"><span class="${dot}" title="${escapeHtml(title)}"></span><span class="pool-domain-name">${escapeHtml(item.domain)}${role === 'landing' ? ' <small>/' + escapeHtml(item.frontend_entry || 'logo.gif') + '</small>' : ''}</span><span class="row-actions">${certBtn}<button type="button" class="icon-button pool-del" data-domain="${escapeHtml(item.domain)}" title="删除域名">×</button></span></div>`;
+    const entry = item.frontend_entry || 'logo.gif';
+    const fullUrl = 'https://' + item.domain + (role === 'landing' ? '/' + entry : '');
+    const nameHtml = `<span class="pool-domain-name pool-copy" data-url="${escapeHtml(fullUrl)}" title="点击复制 ${escapeHtml(fullUrl)}">https://${escapeHtml(item.domain)}${role === 'landing' ? '<small>/' + escapeHtml(entry) + '</small>' : ''}</span>`;
+    return `<div class="config-domain-row"><span class="${dot}" title="${escapeHtml(title)}"></span>${nameHtml}<span class="row-actions">${certBtn}<button type="button" class="icon-button pool-del" data-domain="${escapeHtml(item.domain)}" title="删除域名">×</button></span></div>`;
   }).join('');
 }
 function renderPools(form) {
@@ -641,6 +668,13 @@ $$('.tabs button').forEach(button => button.addEventListener('click', () => { $$
 $('#openImport').addEventListener('click', () => $('#importDialog').showModal()); $('#manualInstall').addEventListener('click', () => $('#importDialog').showModal()); $('#saveSettings').addEventListener('click', saveSettings); $('#projectConfigForm').addEventListener('submit', saveProjectConfig);
 $('#projectConfigForm').addEventListener('click', async event => {
   const form = $('#projectConfigForm');
+  const copyEl = event.target.closest('.pool-copy');
+  if (copyEl) {
+    const url = copyEl.dataset.url;
+    const ok = await copyText(url);
+    toast(ok ? '已复制 ' + url : '复制失败，请手动复制', !ok);
+    return;
+  }
   const addBtn = event.target.closest('.pool-add-btn');
   if (addBtn) {
     const role = addBtn.dataset.poolRole;
