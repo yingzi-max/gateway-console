@@ -130,6 +130,7 @@ dialog form{max-height:90vh;overflow:auto}
 .dot-green{background:#2ecc71}
 .dot-red{background:#e74c3c}
 .dot-purple{background:#9b59b6}
+.dot-yellow{background:#f5a623}
 .config-domain-row{gap:8px}
 .pool-domain-name{flex:1;word-break:break-all}
 .pool-domain-name small{color:#92959e}
@@ -139,13 +140,13 @@ dialog form{max-height:90vh;overflow:auto}
 
 
 
-/* ---- 向导布局修正：单面板占满、池上下排列、对齐统一 ---- */
-#projectConfigDialog{width:min(760px,calc(100% - 28px))}
+/* ---- 向导布局修正：单面板居中、中转池/落地池左右排列 ---- */
+#projectConfigDialog{width:min(980px,calc(100% - 28px))}
 .config-grid{grid-template-columns:1fr;padding:20px 22px 30px}
-.pool-grid{grid-template-columns:1fr;gap:14px}
+.pool-grid{grid-template-columns:1fr 1fr;gap:14px}
 .pool-block{padding:14px 16px}
-.pool-head{margin-bottom:12px;display:flex;flex-direction:row;align-items:baseline;gap:10px}
-.pool-head small{margin-left:auto;text-align:right}
+.pool-head{margin-bottom:12px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.pool-head small{margin-left:0;text-align:left}
 .config-domain-row{min-height:44px;gap:10px;padding:8px 0}
 .row-actions{gap:8px}
 .inline-field{display:flex;gap:10px}

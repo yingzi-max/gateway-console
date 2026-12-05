@@ -1,25 +1,35 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""域名防红自动巡检（DNS 黑名单源，经 DoH 直查，绕开本地 DNS 污染）
-每 5 分钟跑一次（systemd timer）：
-  - Spamhaus DBL（邮件网关拦截源）
-  - SURBL（邮件链接扫描源）
-  - URIBL（邮件链接扫描源）
-判定防误报：任一源连续两次巡检都命中才确认 RED；首次命中只标 pending。
-确认 RED 后写入状态文件，中转页据此切到健康域名。
+"""域名防红自动巡检（每 5 分钟跑一次，systemd timer）：
+  - Spamhaus DBL + SURBL（邮件黑名单，本地 DNS 直连查询）
+  - OpenPhish（全球钓鱼 URL feed，https 拉取）
+  - 手动标红 override.json（后台「标红/恢复」即时生效，优先级最高）
+判定防误报：任一源滞回计分，score>=2 才确认 RED，==1 是 pending；
+确认 RED 后写入状态文件，中转域名据此 302 到健康落地域名。
+
+说明：
+- URIBL 对未注册查询者一律返回 127.0.0.1（假命中），已剔除；
+- Spamhaus/SURBL 经公共 DoH 会被拒绝（127.255.255.254 / SERVFAIL），
+  必须用服务器本地 DNS 直连查询才是真实结果。
 """
-import json, os, socket, sqlite3, sys
+import json, os, socket, sqlite3, sys, urllib.request, urllib.error
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 POOL_FALLBACK = ["bagolive.win", "jdace.site", "sodocasino.win", "xojili.site"]
 DB_PATH = "/var/lib/gateway-console/gateway.db"
+STATUS_PATH = "/var/www/redcheck/status.json"
+PREV_PATH = "/var/www/redcheck/prev.json"
+OVERRIDE_PATH = "/var/lib/gateway-console/redcheck-override.json"
+LOG_PATH = "/var/log/gateway-redcheck.log"
+ENTRY = "/logo.gif"
+OPENPHISH_FEED = "https://openphish.com/feed.txt"
 
-# 说明：
-# - URIBL 对未注册查询者一律返回 127.0.0.1（假命中），已剔除；
-# - Spamhaus/SURBL 经公共 DoH 会被拒绝（127.255.255.254 / SERVFAIL），
-#   必须用服务器本地 DNS 直连查询才是真实结果。
-SOURCES = [("spamhaus", "dbl.spamhaus.org"),
-           ("surbl", "multi.surbl.org")]
+# DNS 黑名单源：(源名, 后缀)。OpenPhish 不走 DNS，单独处理。
+DNS_SOURCES = [("spamhaus", "dbl.spamhaus.org"),
+               ("surbl", "multi.surbl.org")]
+SOURCE_NAMES = ["spamhaus", "surbl", "openphish"]
+
 
 def load_pool():
     """落地池：从数据库读 role='landing' 的域名；读不到用兜底列表。"""
@@ -33,10 +43,6 @@ def load_pool():
         pass
     return list(POOL_FALLBACK)
 
-STATUS_PATH = "/var/www/redcheck/status.json"
-PREV_PATH = "/var/www/redcheck/prev.json"
-LOG_PATH = "/var/log/gateway-redcheck.log"
-ENTRY = "/logo.gif"
 
 def log(msg):
     line = f"[{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}] {msg}"
@@ -46,6 +52,7 @@ def log(msg):
     except OSError:
         pass
     print(line)
+
 
 def dns_blocked(domain, suffix):
     """本地 DNS 直连黑名单查询：返回 True(列入) / False(未列入) / None(查询失败)。
@@ -66,6 +73,45 @@ def dns_blocked(domain, suffix):
     except Exception:
         return None
 
+
+def openphish_hosts():
+    """拉取 OpenPhish 当前钓鱼 URL feed，返回主机名集合；失败返回 None。"""
+    req = urllib.request.Request(
+        OPENPHISH_FEED,
+        headers={"User-Agent": "Mozilla/5.0 (redcheck; +https://gateway.local)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = resp.read(2 * 1024 * 1024)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        log(f"openphish fetch failed: {type(exc).__name__}")
+        return None
+    hosts = set()
+    for line in data.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line.startswith("http"):
+            continue
+        try:
+            host = (urlsplit(line).netloc or "").lower().split(":")[0]
+            if host:
+                hosts.add(host)
+        except ValueError:
+            pass
+    return hosts
+
+
+def load_override():
+    """手动标红列表：{域名: True}；读不到返回空。"""
+    try:
+        with open(OVERRIDE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {str(k): True for k, v in data.items() if v is True}
+    except Exception:
+        pass
+    return {}
+
+
 def load_prev():
     try:
         with open(PREV_PATH, encoding="utf-8") as f:
@@ -73,22 +119,26 @@ def load_prev():
     except Exception:
         return {}
 
+
 def main():
     os.makedirs(os.path.dirname(STATUS_PATH), exist_ok=True)
     pool = load_pool()
+    override = load_override()
     prev = load_prev()
+    phish_hosts = openphish_hosts()
     now_prev = {}
     report = {}
     for d in pool:
         src = {}
-        for name, suffix in SOURCES:
+        for name, suffix in DNS_SOURCES:
             src[name] = dns_blocked(d, suffix)
+        src["openphish"] = (d in phish_hosts) if phish_hosts is not None else None
         # 滞回计分：命中 +1（上限 3），干净 -1（下限 0），查询失败不动。
         # score>=2 才确认红，score==1 是 pending —— 单次抖动不会翻转状态，
         # 域名红了也不会因为一轮查询抖动就变绿。
         scores = {}
         red_sources, pending_sources = [], []
-        for name, _ in SOURCES:
+        for name in SOURCE_NAMES:
             r = src[name]
             old = prev.get(d, {}).get(name, 0)
             if r is True:
@@ -104,9 +154,14 @@ def main():
                 pending_sources.append(f"{name}(1)")
         red = bool(red_sources)
         lines = []
-        for name, _ in SOURCES:
+        for name in SOURCE_NAMES:
             v = src[name]
             lines.append(f"{name}:{'RED' if v is True else ('ok' if v is False else '?')}[score={scores[name]}]")
+        if d in override:
+            red = True
+            pending_sources = []
+            red_sources = ["manual"]
+            lines.append("manual:true")
         if pending_sources:
             lines.append(f"pending: {','.join(pending_sources)}")
         report[d] = {"red": red, "pending": pending_sources, "sources": lines}
@@ -134,6 +189,7 @@ def main():
     log(f"active={active} degraded={degraded} status written")
     if degraded:
         log("WARNING: 池内域名全部 RED/pending，回退使用第一个")
+
 
 if __name__ == "__main__":
     try:

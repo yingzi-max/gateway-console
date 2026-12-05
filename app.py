@@ -3174,23 +3174,51 @@ def kit_unlock_script() -> bytes:
     return ("<script>" + script + "</script>").encode()
 
 
-def load_redcheck_status() -> dict:
-    """读防红监测状态文件，返回 {domain: {red, pending, active}}；读不到返回空。"""
+REDCHECK_STATUS = "/var/www/redcheck/status.json"
+# override 放数据目录：gateway-console 服务有 ProtectSystem=strict，/var/www 只读，
+# /var/lib/gateway-console 在 ReadWritePaths 里，App 进程可写；巡检脚本以 root 运行两边都能读。
+REDCHECK_OVERRIDE = "/var/lib/gateway-console/redcheck-override.json"
+
+
+def load_redcheck_override() -> dict:
+    """手动标红列表：{域名: True}；读不到返回空。"""
     try:
-        with open("/var/www/redcheck/status.json", encoding="utf-8") as f:
+        with open(REDCHECK_OVERRIDE, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {str(k): True for k, v in data.items() if v is True}
+    except Exception:
+        pass
+    return {}
+
+
+def load_redcheck_status() -> dict:
+    """读防红监测状态文件，返回 {domain: {red, pending, active}}；读不到返回空。
+    手动标红 override 优先：标红的域名强制 red=True 并踢出 active。"""
+    try:
+        with open(REDCHECK_STATUS, encoding="utf-8") as f:
             data = json.load(f)
     except Exception:
         return {}
     active = str(data.get("active") or "")
+    override = load_redcheck_override()
     out = {}
     for d, info in (data.get("domains") or {}).items():
         if not isinstance(info, dict):
             continue
         out[d] = {
-            "red": bool(info.get("red")),
-            "pending": list(info.get("pending") or []),
-            "active": d == active,
+            "red": bool(info.get("red")) or d in override,
+            "pending": [] if d in override else list(info.get("pending") or []),
+            "active": False,
         }
+    # 手动标红的域名一律踢出 active；当前 active 被标红时换下一个健康域名
+    if active in override:
+        active = ""
+    if not active:
+        active = next((d for d, info in out.items()
+                       if not info["red"] and not info["pending"]), "")
+    for d in out:
+        out[d]["active"] = (d == active)
     return out
 
 
@@ -3364,21 +3392,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def active_landing(self) -> str:
         """当前应接收流量的落地域名：读防红监测脚本写的状态文件；
-        没有状态文件时回落到数据库里 role='landing' 的第一个域名。"""
-        status_file = Path("/var/www/redcheck/status.json")
+        没有状态文件时回落到数据库里 role='landing' 的第一个域名。
+        手动标红的域名即使状态文件未更新也不会被选中。"""
+        entry = "/logo.gif"
         try:
-            with open(status_file, encoding="utf-8") as f:
+            with open(REDCHECK_STATUS, encoding="utf-8") as f:
                 data = json.load(f)
-            active = str(data.get("active") or "").strip()
             entry = str(data.get("entry") or "/logo.gif").strip() or "/logo.gif"
-            if active:
-                return "https://" + active + entry
         except Exception:
             pass
-        row = STORE.first_landing_domain()
-        if row:
-            return "https://" + row + "/logo.gif"
-        return "https://bagolive.win/logo.gif"
+        status = load_redcheck_status()
+        for d, info in status.items():
+            if info.get("active"):
+                return "https://" + d + entry
+        override = load_redcheck_override()
+        landing = [str(r.get("domain") or "") for r in STORE.domains()
+                   if r.get("role") == "landing"]
+        if not landing:
+            return "https://bagolive.win/logo.gif"
+        for d in landing:
+            if d not in override:
+                return "https://" + d + "/logo.gif"
+        return "https://" + landing[0] + "/logo.gif"
 
     def redirect_hop(self):
         """中转域名（role=redirect）：不做任何页面逻辑，直接 302 到当前健康落地域名。"""
@@ -5014,6 +5049,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def create_domain(self, data):
         domain = str(data.get("domain", "")).lower().strip().rstrip(".")
+        if "manual_red" in data:
+            # 手动标红/恢复：只写 override.json，不动 nginx 和数据库
+            if not DOMAIN_RE.match(domain):
+                return self.json(400, {"error": "请输入有效的完整域名"})
+            if not STORE.domain(domain):
+                return self.json(404, {"error": "域名不存在或已经删除"})
+            override = load_redcheck_override()
+            if bool(data.get("manual_red")):
+                override[domain] = True
+            else:
+                override.pop(domain, None)
+            try:
+                os.makedirs(os.path.dirname(REDCHECK_OVERRIDE), exist_ok=True)
+                with open(REDCHECK_OVERRIDE, "w", encoding="utf-8") as f:
+                    json.dump(override, f, ensure_ascii=False)
+            except OSError as exc:
+                return self.json(500, {"error": f"标红状态写入失败：{exc}"})
+            return self.json(200, {"ok": True, "manual_red": bool(data.get("manual_red"))})
         port_text = str(data.get("upstream_port", "80") or "80")
         frontend_entry = str(data.get("frontend_entry", "logo.gif")).strip().lstrip("/") or "logo.gif"
         role = str(data.get("role", "landing") or "landing")
@@ -5092,6 +5145,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(502, {"error": f"域名 {domain} 删除失败：{detail.strip()}"})
         if not STORE.delete_domain(domain):
             return self.json(404, {"error": "域名不存在或已经删除"})
+        try:
+            override = load_redcheck_override()
+            if domain in override:
+                override.pop(domain, None)
+                with open(REDCHECK_OVERRIDE, "w", encoding="utf-8") as f:
+                    json.dump(override, f, ensure_ascii=False)
+        except OSError:
+            pass
         self.json(200, {"ok": True, "domain": domain, "nginx_removed": configured})
         if configured:
             schedule_web_server_reload(self.helper_command(helper, "reload"))
