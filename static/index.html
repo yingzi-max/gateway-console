@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17191f">
   <title>Gateway Console</title>
-  <link rel="stylesheet" href="/styles.css?v=11">
+  <link rel="stylesheet" href="/styles.css?v=12">
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -238,12 +238,12 @@
           <div class="pool-grid">
             <div class="pool-block">
               <div class="pool-head"><b>中转池</b><small>邮件投放的入口域名，302 跳到健康落地域名</small></div>
-              <div class="inline-field"><input class="pool-add-input" data-pool-role="redirect" placeholder="go.example.com"><button type="button" class="secondary small pool-add-btn" data-pool-role="redirect">添加中转域名</button></div>
+              <div class="pool-add-block"><textarea class="pool-add-input" data-pool-role="redirect" rows="3" placeholder="(如有多个域名，一行一个)&#10;example.com"></textarea><button type="button" class="secondary small pool-add-btn" data-pool-role="redirect">添加</button></div>
               <div class="domain-list pool-list" data-pool-role="redirect"><p class="pool-empty">这个前台还没有中转域名</p></div>
             </div>
             <div class="pool-block">
               <div class="pool-head"><b>落地池</b><small>真正提供页面的域名，红了自动踢出轮换</small></div>
-              <div class="inline-field"><input class="pool-add-input" data-pool-role="landing" placeholder="site.example.com"><button type="button" class="secondary small pool-add-btn" data-pool-role="landing">添加落地域名</button></div>
+              <div class="pool-add-block"><textarea class="pool-add-input" data-pool-role="landing" rows="3" placeholder="(如有多个域名，一行一个)&#10;example.com"></textarea><button type="button" class="secondary small pool-add-btn" data-pool-role="landing">添加</button></div>
               <div class="domain-list pool-list" data-pool-role="landing"><p class="pool-empty">这个前台还没有落地域名</p></div>
             </div>
           </div>
@@ -271,6 +271,6 @@
     </form>
   </dialog>
   <div id="mobileBackdrop" class="backdrop"></div>
-  <script src="/app.js?v=23"></script>
+  <script src="/app.js?v=24"></script>
 </body>
 </html>

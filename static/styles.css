@@ -134,6 +134,9 @@ dialog form{max-height:90vh;overflow:auto}
 .config-domain-row{gap:8px}
 .pool-domain-name{flex:1;word-break:break-all}
 .pool-domain-name small{color:#92959e}
+.pool-add-block{display:flex;gap:10px;align-items:flex-end}
+.pool-add-block textarea{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;resize:vertical;min-height:64px;color:inherit;background:transparent}
+.pool-add-block textarea::placeholder{color:#b0b3bd}
 .pool-copy{cursor:pointer}
 .pool-copy:hover{color:#1a3c34;text-decoration:underline}
 .row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}

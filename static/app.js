@@ -679,16 +679,25 @@ $('#projectConfigForm').addEventListener('click', async event => {
   if (addBtn) {
     const role = addBtn.dataset.poolRole;
     const input = $('.pool-add-input[data-pool-role="' + role + '"]', form);
-    const domain = (input.value || '').trim().toLowerCase();
-    if (!domain) return toast('请输入域名', true);
+    const raw = (input.value || '').trim();
+    const domains = Array.from(new Set(raw.split(/[\s,;，；]+/).map(s => s.trim().toLowerCase()).filter(Boolean)));
+    if (!domains.length) return toast('请输入域名', true);
     const projectId = Number(form.dataset.currentProjectId || form.elements.project_id.value);
+    const entry = form.elements.frontend_entry.value.trim().replace(/^\/+/, '') || 'logo.gif';
     addBtn.disabled = true;
+    const failures = []; let okCount = 0;
     try {
-      await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, role, project_id: projectId, upstream_port: 80, frontend_entry: form.elements.frontend_entry.value.trim().replace(/^\/+/, '') || 'logo.gif' }) });
-      input.value = ''; toast(role === 'redirect' ? '中转域名已添加' : '落地域名已添加');
+      for (const domain of domains) {
+        try {
+          await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, role, project_id: projectId, upstream_port: 80, frontend_entry: entry }) });
+          okCount++;
+        } catch (error) { failures.push(domain + '（' + error.message + '）'); }
+      }
+      input.value = '';
       const items = await api('/api/domains'); state.domains = items.items; renderPools(form); loadFrontend();
-    } catch (error) { toast(error.message, true); }
-    finally { addBtn.disabled = false; }
+      if (failures.length) toast(`成功 ${okCount} 个，失败 ${failures.length} 个：${failures.join('；')}`, true);
+      else toast(`已添加 ${okCount} 个${role === 'redirect' ? '中转' : '落地'}域名`);
+    } finally { addBtn.disabled = false; }
     return;
   }
   const delBtn = event.target.closest('.pool-del');
