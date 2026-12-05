@@ -531,6 +531,7 @@ function renderRedirectLinks(form, links) {
 
 function setConfigStep(form, requestedStep) {
   const step = Math.min(4, Math.max(1, requestedStep)); form.dataset.configStep = step;
+  $('.config-grid', form).classList.add('single-panel');
   $('.domain-panel', form).classList.toggle('hidden', step !== 1);
   $('.access-panel', form).classList.toggle('hidden', step !== 2);
   const fsp = $('.frontend-step-panel', form); if (fsp) fsp.classList.toggle('hidden', step !== 3);

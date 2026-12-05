@@ -136,3 +136,16 @@ dialog form{max-height:90vh;overflow:auto}
 .row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .row-actions .pool-cert{border:1px solid var(--line);background:transparent;color:#606570;border-radius:6px;padding:3px 8px;font-size:11px}
 @media (max-width:900px){.pool-grid{grid-template-columns:1fr}}
+
+/* ---- 向导布局修正：单面板占满、池上下排列、对齐统一 ---- */
+#projectConfigDialog{width:min(760px,calc(100% - 28px))}
+.config-grid{grid-template-columns:1fr;padding:20px 22px 30px}
+.pool-grid{grid-template-columns:1fr;gap:14px}
+.pool-block{padding:14px 16px}
+.pool-head{margin-bottom:12px;display:flex;flex-direction:row;align-items:baseline;gap:10px}
+.pool-head small{margin-left:auto;text-align:right}
+.config-domain-row{min-height:44px;gap:10px;padding:8px 0}
+.row-actions{gap:8px}
+.inline-field{display:flex;gap:10px}
+.inline-field input{flex:1;min-width:0}
+.pool-list{max-height:280px}

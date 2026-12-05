@@ -8,12 +8,18 @@
 判定防误报：任一源连续两次巡检都命中才确认 RED；首次命中只标 pending。
 确认 RED 后写入状态文件，中转页据此切到健康域名。
 """
-import json, os, sqlite3, sys
-import urllib.request
+import json, os, socket, sqlite3, sys
 from datetime import datetime, timezone
 
 POOL_FALLBACK = ["bagolive.win", "jdace.site", "sodocasino.win", "xojili.site"]
 DB_PATH = "/var/lib/gateway-console/gateway.db"
+
+# 说明：
+# - URIBL 对未注册查询者一律返回 127.0.0.1（假命中），已剔除；
+# - Spamhaus/SURBL 经公共 DoH 会被拒绝（127.255.255.254 / SERVFAIL），
+#   必须用服务器本地 DNS 直连查询才是真实结果。
+SOURCES = [("spamhaus", "dbl.spamhaus.org"),
+           ("surbl", "multi.surbl.org")]
 
 def load_pool():
     """落地池：从数据库读 role='landing' 的域名；读不到用兜底列表。"""
@@ -31,11 +37,6 @@ STATUS_PATH = "/var/www/redcheck/status.json"
 PREV_PATH = "/var/www/redcheck/prev.json"
 LOG_PATH = "/var/log/gateway-redcheck.log"
 ENTRY = "/logo.gif"
-DOH = "https://dns.google/resolve?name={}&type=A"
-
-SOURCES = [("spamhaus", "dbl.spamhaus.org"),
-           ("surbl", "multi.surbl.org"),
-           ("uribl", "multi.uribl.com")]
 
 def log(msg):
     line = f"[{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}] {msg}"
@@ -46,22 +47,24 @@ def log(msg):
         pass
     print(line)
 
-def dns_blocked_doh(domain, suffix):
-    """DoH 查询黑名单：返回 True(列入) / False(未列入) / None(查询失败)。"""
+def dns_blocked(domain, suffix):
+    """本地 DNS 直连黑名单查询：返回 True(列入) / False(未列入) / None(查询失败)。
+
+    公共 DoH（Google/Cloudflare）查这些黑名单会被拒绝或返回假命中，
+    必须走服务器本地 resolver（systemd-resolved 上游真实递归）。
+    """
     q = domain + "." + suffix
     try:
-        req = urllib.request.Request(DOH.format(q), headers={"Accept": "application/dns-json"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        answers = socket.getaddrinfo(q, None, family=socket.AF_INET)
+        hits = [a[4][0] for a in answers]
+        # Spamhaus 127.0.1.x = 列入；127.255.255.254 = 查询被拒（按失败处理）
+        if any(h.startswith("127.255.") for h in hits):
+            return None
+        return any(h.startswith("127.") for h in hits)
+    except socket.gaierror:
+        return False  # NXDOMAIN = 未列入
     except Exception:
         return None
-    status = data.get("Status")
-    if status == 3:  # NXDOMAIN = 未列入
-        return False
-    if status != 0:
-        return None
-    answers = [str(a.get("data", "")) for a in data.get("Answer", [])]
-    return any(a.startswith("127.") for a in answers)
 
 def load_prev():
     try:
@@ -79,21 +82,35 @@ def main():
     for d in pool:
         src = {}
         for name, suffix in SOURCES:
-            src[name] = dns_blocked_doh(d, suffix)
-        confirmed, pending = [], []
+            src[name] = dns_blocked(d, suffix)
+        # 滞回计分：命中 +1（上限 3），干净 -1（下限 0），查询失败不动。
+        # score>=2 才确认红，score==1 是 pending —— 单次抖动不会翻转状态，
+        # 域名红了也不会因为一轮查询抖动就变绿。
+        scores = {}
+        red_sources, pending_sources = [], []
         for name, _ in SOURCES:
             r = src[name]
+            old = prev.get(d, {}).get(name, 0)
             if r is True:
-                (confirmed if prev.get(d, {}).get(name) is True else pending).append(name)
-        red = bool(confirmed)
+                new = min(3, old + 1)
+            elif r is False:
+                new = max(0, old - 1)
+            else:
+                new = old
+            scores[name] = new
+            if new >= 2:
+                red_sources.append(f"{name}({new})")
+            elif new == 1:
+                pending_sources.append(f"{name}(1)")
+        red = bool(red_sources)
         lines = []
         for name, _ in SOURCES:
             v = src[name]
-            lines.append(f"{name}:{'RED' if v is True else ('ok' if v is False else '?')}")
-        if pending:
-            lines.append(f"pending首次命中: {','.join(pending)}")
-        report[d] = {"red": red, "pending": pending, "sources": lines}
-        now_prev[d] = src
+            lines.append(f"{name}:{'RED' if v is True else ('ok' if v is False else '?')}[score={scores[name]}]")
+        if pending_sources:
+            lines.append(f"pending: {','.join(pending_sources)}")
+        report[d] = {"red": red, "pending": pending_sources, "sources": lines}
+        now_prev[d] = scores
         log(f"{d}: {'RED' if red else 'OK'} | {'; '.join(lines)}")
 
     with open(PREV_PATH, "w", encoding="utf-8") as f:
