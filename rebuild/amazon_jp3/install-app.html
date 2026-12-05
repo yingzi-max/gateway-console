@@ -30,11 +30,10 @@
 
   /* 应用头 */
   .head{display:flex;gap:18px;padding:20px 20px 4px}
-  .head .icon{
-    width:88px;height:88px;flex:0 0 88px;border-radius:20px;display:grid;place-items:center;
-    background:#232f3e;box-shadow:0 1px 3px rgba(0,0,0,.18);overflow:hidden;
+  .head img{
+    width:88px;height:88px;flex:0 0 88px;border-radius:20px;display:block;
+    box-shadow:0 1px 3px rgba(0,0,0,.14);background:#fff;
   }
-  .head .icon svg{width:62px;height:62px}
   .head .txt{min-width:0;padding-top:2px}
   .head h1{
     margin:0 0 6px;font-size:23px;line-height:1.2;font-weight:700;letter-spacing:.1px;
@@ -63,7 +62,7 @@
   .cta{padding:14px 20px 16px}
   .cta button{
     display:block;width:100%;height:48px;border:0;border-radius:24px;
-    background:#ff9900;color:#111;font-size:16px;font-weight:700;letter-spacing:.3px;
+    background:#01875f;color:#fff;font-size:16px;font-weight:500;letter-spacing:.3px;
     font-family:inherit;cursor:pointer;
   }
   .cta button:active{filter:brightness(.93)}
@@ -74,14 +73,10 @@
     scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
   }
   .shots::-webkit-scrollbar{display:none}
-  .shots .shot{
-    flex:0 0 68%;width:68%;aspect-ratio:9/16;border-radius:10px;display:grid;place-items:center;
+  .shots img{
+    flex:0 0 56%;width:56%;height:auto;border-radius:10px;display:block;
     scroll-snap-align:start;box-shadow:0 1px 2px rgba(0,0,0,.08);
-    background:linear-gradient(160deg,#232f3e 0%,#37475a 55%,#ff9900 130%);
-    color:rgba(255,255,255,.92);font-size:15px;font-weight:700;letter-spacing:.5px;
   }
-  .shots .shot span{text-align:center;line-height:1.6}
-  .shots .shot small{display:block;font-size:11px;font-weight:400;color:rgba(255,255,255,.65);margin-top:4px}
 
   /* 说明 */
   .about{padding:4px 20px 0}
@@ -113,19 +108,10 @@
 </div>
 
 <div class="head">
-  <div class="icon" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="#ff9900" stroke-width="1.6"
-         stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3.5 15.5c.6-.2 1.4-.2 2.3-.2 2.6 0 4.6.7 6.2 1.9 1.6-1.2 3.6-1.9 6.2-1.9.9 0 1.7 0 2.3.2"/>
-      <path d="M4 15.5c.4 2.3 1.4 4 3 5 1.3.9 3.1.8 5 .6"/>
-      <path d="M20 15.5c-.4 2.3-1.4 4-3 5-1.3.9-3.1.8-5 .6"/>
-      <path d="M14.5 6.5 16 8l2.5-4.5"/>
-      <path d="M7.5 6.5 9 8l2.5-4.5"/>
-    </svg>
-  </div>
+  <img src="assets/play/icon-512.png" alt="Amazon ショッピングアプリ">
   <div class="txt">
     <h1>Amazon ショッピングアプリ</h1>
-    <p class="dev">Amazon.com, Inc.</p>
+    <p class="dev">Amazon Mobile LLC</p>
     <p class="tag">広告を含む・アプリ内購入あり</p>
     <p class="cat">ショッピング</p>
   </div>
@@ -133,11 +119,11 @@
 
 <div class="figures">
   <div class="fig">
-    <span class="num">5億+</span>
+    <span class="num">10億+</span>
     <span class="cap">ダウンロード</span>
   </div>
   <div class="fig">
-    <span class="num">4.3</span>
+    <span class="num">4.4</span>
     <span class="stars">
       <svg viewBox="0 0 24 24"><path d="m12 17.27 5.18 3.13-1.37-5.9 4.58-3.97-6.03-.51L12 4.5 9.64 10.02l-6.03.51 4.58 3.97-1.37 5.9z"/></svg>
       <svg viewBox="0 0 24 24"><path d="m12 17.27 5.18 3.13-1.37-5.9 4.58-3.97-6.03-.51L12 4.5 9.64 10.02l-6.03.51 4.58 3.97-1.37 5.9z"/></svg>
@@ -145,7 +131,7 @@
       <svg viewBox="0 0 24 24"><path d="m12 17.27 5.18 3.13-1.37-5.9 4.58-3.97-6.03-.51L12 4.5 9.64 10.02l-6.03.51 4.58 3.97-1.37 5.9z"/></svg>
       <svg viewBox="0 0 24 24"><path d="m12 17.27 5.18 3.13-1.37-5.9 4.58-3.97-6.03-.51L12 4.5 9.64 10.02l-6.03.51 4.58 3.97-1.37 5.9z"/></svg>
     </span>
-    <span class="cap">600万件のレビュー</span>
+    <span class="cap">479万件のレビュー</span>
   </div>
   <div class="fig">
     <span class="num">3+</span>
@@ -158,13 +144,13 @@
 </div>
 
 <div class="shots">
-  <div class="shot"><span>amazon<small>トップページ</small></span></div>
-  <div class="shot"><span>amazon<small>お買い物カート</small></span></div>
+  <img src="assets/play/shots/shot1.webp" alt="" loading="lazy">
+  <img src="assets/play/shots/shot2.webp" alt="" loading="lazy">
 </div>
 
 <div class="about">
   <h2>このアプリについて</h2>
-  <p>『Amazon ショッピングアプリ』は、数億点の商品をいつでもどこでもお買い物できる Amazon 公式アプリです。
+  <p>『Amazon ショッピングアプリ』は、本、日用品、ファッション、食品、ベビー用品ほか一億種の商品をいつでもお安く買える Amazon 公式無料アプリです。
     お急ぎ便・お届け日時指定便、注文状況の確認、カメラ検索、Amazon ポイントの確認など、スマートフォンならではの便利な機能が満載です。</p>
   <a class="more-link" href="https://play.google.com/store/apps/details?id=com.amazon.mShop.android.shopping&hl=ja">もっと見る</a>
 
