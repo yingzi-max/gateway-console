@@ -41,16 +41,27 @@ SOURCE_NAMES = ["safebrowsing", "spamhaus", "surbl", "openphish"]
 
 
 def load_pool():
-    """落地池：从数据库读 role='landing' 的域名；读不到用兜底列表。"""
+    """监测池：落地 + 中转域名都要查红；读不到用兜底列表。"""
     try:
         con = sqlite3.connect(DB_PATH)
-        rows = [r[0] for r in con.execute("SELECT domain FROM domains WHERE role='landing' ORDER BY id")]
+        rows = [r[0] for r in con.execute("SELECT domain FROM domains ORDER BY id")]
         con.close()
         if rows:
             return rows
     except Exception:
         pass
     return list(POOL_FALLBACK)
+
+
+def load_landing_pool():
+    """落地池：只有落地域名能当 active（中转域名是入口，不参与轮换）。"""
+    try:
+        con = sqlite3.connect(DB_PATH)
+        rows = [r[0] for r in con.execute("SELECT domain FROM domains WHERE role='landing' ORDER BY id")]
+        con.close()
+        return rows
+    except Exception:
+        return list(POOL_FALLBACK)
 
 
 def log(msg):
@@ -202,10 +213,11 @@ def main():
     with open(PREV_PATH, "w", encoding="utf-8") as f:
         json.dump(now_prev, f, ensure_ascii=False)
 
-    active = next((d for d in pool if report[d].get("red") is False and not report[d].get("pending")), None)
+    landing = load_landing_pool()
+    active = next((d for d in landing if report.get(d, {}).get("red") is False and not report.get(d, {}).get("pending")), None)
     degraded = active is None
     if active is None:
-        active = next((d for d in pool if report[d].get("red") is False), pool[0])
+        active = next((d for d in landing if report.get(d, {}).get("red") is False), landing[0] if landing else pool[0])
 
     status = {
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

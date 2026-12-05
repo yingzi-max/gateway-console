@@ -610,11 +610,9 @@ function poolRows(form, role) {
   return domains.map(item => {
     let dot = 'dot-green', title = '正常';
     if (item.certificate_status !== 'active') { dot = 'dot-purple'; title = '未申请证书'; }
-    if (role === 'landing') {
-      if (item.health_red) { dot = 'dot-red'; title = '已被拦截，已踢出轮换'; }
-      else if (item.health_pending && item.health_pending.length) { dot = 'dot-yellow'; title = '首次命中待确认（' + item.health_pending.join(',') + '）'; }
-      else if (item.health_active) { title = '当前接收流量'; }
-    }
+    if (item.health_red) { dot = 'dot-red'; title = role === 'landing' ? '已被拦截，已踢出轮换' : '已被拦截，投放链接会红屏'; }
+    else if (item.health_pending && item.health_pending.length) { dot = 'dot-yellow'; title = '首次命中待确认（' + item.health_pending.join(',') + '）'; }
+    else if (role === 'landing' && item.health_active) { title = '当前接收流量'; }
     const certBtn = item.certificate_status === 'active' ? '' : `<button type="button" class="secondary small pool-cert" data-domain="${escapeHtml(item.domain)}">申请证书</button>`;
     const entry = item.frontend_entry || 'logo.gif';
     const fullUrl = 'https://' + item.domain + (role === 'landing' ? '/' + entry : '');
