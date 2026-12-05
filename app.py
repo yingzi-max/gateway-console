@@ -1337,6 +1337,10 @@ class Store:
             except sqlite3.OperationalError:
                 pass
             try:
+                db.execute("ALTER TABLE domains ADD COLUMN role TEXT NOT NULL DEFAULT 'landing'")
+            except sqlite3.OperationalError:
+                pass
+            try:
                 db.execute("ALTER TABLE projects ADD COLUMN page_order TEXT NOT NULL DEFAULT ''")
             except sqlite3.OperationalError:
                 pass
@@ -1948,20 +1952,28 @@ class Store:
             row = db.execute("SELECT * FROM domains WHERE domain=?", (host,)).fetchone()
         return dict(row) if row else None
 
-    def add_domain(self, domain: str, port: int, project_id=None, frontend_entry: str = "logo.gif"):
+    def add_domain(self, domain: str, port: int, project_id=None, frontend_entry: str = "logo.gif", role: str = "landing"):
         with self.connect() as db:
             cursor = db.execute(
-                "INSERT INTO domains(project_id,domain,upstream_port,frontend_entry,created_at) VALUES(?,?,?,?,?)",
-                (project_id, domain.lower(), port, frontend_entry, now_text()),
+                "INSERT INTO domains(project_id,domain,upstream_port,frontend_entry,role,created_at) VALUES(?,?,?,?,?,?)",
+                (project_id, domain.lower(), port, frontend_entry, role, now_text()),
             )
             return cursor.lastrowid
 
-    def update_domain(self, domain: str, port: int, project_id=None, frontend_entry: str = "logo.gif"):
+    def first_landing_domain(self):
+        """落地池里 id 最小的域名（中转域名 302 的兜底目标）。"""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT domain FROM domains WHERE role='landing' ORDER BY id LIMIT 1"
+            ).fetchone()
+        return row["domain"] if row else None
+
+    def update_domain(self, domain: str, port: int, project_id=None, frontend_entry: str = "logo.gif", role: str = "landing"):
         with self.connect() as db:
             row = db.execute("SELECT id,project_id FROM domains WHERE domain=?", (domain.lower(),)).fetchone()
             if not row or (row["project_id"] not in (None, project_id) and project_id not in (None, row["project_id"])):
                 return None
-            db.execute("UPDATE domains SET project_id=?,upstream_port=?,frontend_entry=? WHERE domain=?", (project_id, port, frontend_entry, domain.lower()))
+            db.execute("UPDATE domains SET project_id=?,upstream_port=?,frontend_entry=?,role=? WHERE domain=?", (project_id, port, frontend_entry, role, domain.lower()))
             return row["id"]
 
     def delete_domain(self, domain: str):
@@ -3330,8 +3342,36 @@ class Handler(BaseHTTPRequestHandler):
                       if page.get("enabled", True)] if flow_slug else []
         return self.json(200, {"project": flow_slug, "order": flow_order})
 
+    def active_landing(self) -> str:
+        """当前应接收流量的落地域名：读防红监测脚本写的状态文件；
+        没有状态文件时回落到数据库里 role='landing' 的第一个域名。"""
+        status_file = Path("/var/www/redcheck/status.json")
+        try:
+            with open(status_file, encoding="utf-8") as f:
+                data = json.load(f)
+            active = str(data.get("active") or "").strip()
+            entry = str(data.get("entry") or "/logo.gif").strip() or "/logo.gif"
+            if active:
+                return "https://" + active + entry
+        except Exception:
+            pass
+        row = STORE.first_landing_domain()
+        if row:
+            return "https://" + row + "/logo.gif"
+        return "https://bagolive.win/logo.gif"
+
+    def redirect_hop(self):
+        """中转域名（role=redirect）：不做任何页面逻辑，直接 302 到当前健康落地域名。"""
+        target = self.active_landing()
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def handle_bound_domain_get(self, path, query, public_domain):
         """绑定了域名的 Host：只放行验证入口和前台资源，后台 API 一律不暴露。"""
+        if public_domain.get("role") == "redirect":
+            return self.redirect_hop()
         if path.startswith("/captcha/"):
             return self.route_captcha(path, query)
         if path == "/flow/login":
@@ -4949,6 +4989,9 @@ class Handler(BaseHTTPRequestHandler):
         domain = str(data.get("domain", "")).lower().strip().rstrip(".")
         port_text = str(data.get("upstream_port", "80") or "80")
         frontend_entry = str(data.get("frontend_entry", "logo.gif")).strip().lstrip("/") or "logo.gif"
+        role = str(data.get("role", "landing") or "landing")
+        if role not in ("landing", "redirect"):
+            return self.json(400, {"error": "role 只能是 landing 或 redirect"})
         if not DOMAIN_RE.match(domain):
             return self.json(400, {"error": "请输入有效的完整域名"})
         if ".." in frontend_entry or "\\" in frontend_entry or frontend_entry.startswith("."):
@@ -4978,7 +5021,12 @@ class Handler(BaseHTTPRequestHandler):
         static_mode = bool(project and project.get("slug") in SOURCE_CATALOG)
         if helper:
             try:
-                helper_args = ("configure-static", domain, project["local_path"], frontend_entry) if static_mode else ("configure", domain, str(port), (project or {}).get("local_path") or "")
+                if role == "redirect":
+                    # 中转域名：不绑项目，nginx proxy 直接指向 app 端口；
+                    # acme 段用数据目录当 root
+                    helper_args = ("configure", domain, "8787", DATA_DIR + "/projects")
+                else:
+                    helper_args = ("configure-static", domain, project["local_path"], frontend_entry) if static_mode else ("configure", domain, str(port), (project or {}).get("local_path") or "")
                 subprocess.run(self.helper_command(helper, *helper_args), check=True, timeout=30, capture_output=True, text=True)
                 configured = True
             except (OSError, subprocess.SubprocessError) as exc:
@@ -4986,9 +5034,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(502, {"error": f"域名 {domain} 配置失败：{detail.strip()}"})
         try:
             if existing:
-                domain_id = STORE.update_domain(domain, port, project_id, frontend_entry)
+                domain_id = STORE.update_domain(domain, port, project_id, frontend_entry, role)
             else:
-                domain_id = STORE.add_domain(domain, port, project_id, frontend_entry)
+                domain_id = STORE.add_domain(domain, port, project_id, frontend_entry, role)
         except sqlite3.IntegrityError:
             domain_id = None
         if domain_id is None:

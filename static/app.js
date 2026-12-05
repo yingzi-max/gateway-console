@@ -321,7 +321,19 @@ async function loadFrontend() {
     state.catalog = projects.catalog;
     $('#projectList').innerHTML = state.projects.map(item => renderProjectCard(item, settings)).join('');
     fillClientFilter(CLIENT_TYPES.map(client => ({ client_type: client, label: CLIENT_LABELS[client] })));
-    $('#domainList').innerHTML = state.domains.length ? state.domains.map(item => `<article class="domain-item"><span><b><a href="https://${escapeHtml(item.domain)}/${escapeHtml(item.frontend_entry || settings.frontend_entry || 'logo.gif')}" target="_blank" rel="noreferrer">https://${escapeHtml(item.domain)}/${escapeHtml(item.frontend_entry || settings.frontend_entry || 'logo.gif')}</a></b><small>${escapeHtml(item.project_name || '未关联项目')}</small></span><span class="cert-${item.certificate_status}">${item.certificate_status === 'active' ? 'HTTPS 已启用' : item.certificate_status === 'failed' ? '申请失败' : '待申请 HTTPS'}</span></article>`).join('') : '<div class="empty-state" style="padding:30px"><p>还没有配置域名</p></div>';
+    $('#domainList').innerHTML = state.domains.length ? state.domains.map(item => {
+    const isRedirect = item.role === 'redirect';
+    const href = isRedirect
+      ? `https://${escapeHtml(item.domain)}/`
+      : `https://${escapeHtml(item.domain)}/${escapeHtml(item.frontend_entry || settings.frontend_entry || 'logo.gif')}`;
+    const label = isRedirect
+      ? '<small>中转域名（302 跳到当前健康落地域名）</small>'
+      : `<small>${escapeHtml(item.project_name || '未关联项目')}</small>`;
+    const cert = isRedirect
+      ? '<span class="cert-active">HTTPS 已启用</span>'
+      : `<span class="cert-${item.certificate_status}">${item.certificate_status === 'active' ? 'HTTPS 已启用' : item.certificate_status === 'failed' ? '申请失败' : '待申请 HTTPS'}</span>`;
+    return `<article class="domain-item"><span><b><a href="${href}" target="_blank" rel="noreferrer">${href}</a></b>${label}</span>${cert}</article>`;
+  }).join('') : '<div class="empty-state" style="padding:30px"><p>还没有配置域名</p></div>';
     renderCatalog(state.catalog);
   } catch (error) { toast(error.message, true); }
 }
@@ -616,6 +628,18 @@ $('#clearEvents').addEventListener('click', async () => {
 });
 $$('.tabs button').forEach(button => button.addEventListener('click', () => { $$('.tabs button').forEach(el => el.classList.toggle('active', el === button)); $$('.tab-panel').forEach(el => el.classList.toggle('active', el.id === `${button.dataset.tab}Tab`)); }));
 $('#openImport').addEventListener('click', () => $('#importDialog').showModal()); $('#manualInstall').addEventListener('click', () => $('#importDialog').showModal()); $('#saveSettings').addEventListener('click', saveSettings); $('#projectConfigForm').addEventListener('submit', saveProjectConfig);
+$('#openRedirectDomain').addEventListener('click', () => $('#redirectDomainDialog').showModal());
+$('#redirectDomainForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const domain = form.elements.domain.value.trim().toLowerCase();
+  if (!domain) return;
+  try {
+    await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, role: 'redirect', upstream_port: 80, frontend_entry: 'logo.gif' }) });
+    form.reset(); $('#redirectDomainDialog').close(); toast('中转域名已添加，正在配置 Nginx');
+    loadFrontend();
+  } catch (error) { toast(error.message, true); }
+});
 $('#orderSyncDevice').addEventListener('click', () => syncDevices(null));
 $('#deviceSyncBtn').addEventListener('click', () => syncDevices($('#deviceSyncResult')));
 $('#clientDetectBtn').addEventListener('click', runClientDetect);

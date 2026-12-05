@@ -141,7 +141,7 @@
           <div id="projectList" class="project-list"></div>
           <div id="emptyProjects" class="empty-state"><div>◇</div><h4>还没有已下载源码</h4><p>可以先登记服务器已有的源码，源码下载功能将在下一阶段接入。</p></div>
           <section class="content-block domain-block">
-            <div class="block-heading"><div><h3>域名入口</h3><p>源码卡片中的“配置”用于添加域名和防红策略。</p></div></div>
+            <div class="block-heading"><div><h3>域名入口</h3><p>源码卡片中的“配置”用于添加落地域名和防红策略；中转域名是邮件投放用的跳转入口，红了自动切到健康落地域名。</p></div><button id="openRedirectDomain" class="secondary small">+ 添加中转域名</button></div>
             <div id="domainList" class="domain-list"></div>
           </section>
         </div>
@@ -231,6 +231,15 @@
     </form>
   </dialog>
 
+  <dialog id="redirectDomainDialog">
+    <form id="redirectDomainForm" method="dialog">
+      <div class="dialog-head"><div><p class="eyebrow">REDIRECT POOL</p><h3>添加中转域名</h3></div><button type="button" class="icon-button close-dialog">×</button></div>
+      <p class="config-heading" style="margin:0 0 10px">邮件里投放的链接域名：访客打开后直接 302 跳到当前健康的落地域名（红了自动切换）。域名 A 记录先指向本服务器。</p>
+      <label class="field">中转域名<input name="domain" placeholder="go.example.com" required></label>
+      <div class="dialog-actions"><button type="button" class="secondary close-dialog">取消</button><button class="primary" type="submit">添加中转域名</button></div>
+    </form>
+  </dialog>
+
   <dialog id="projectConfigDialog">
     <form id="projectConfigForm" method="dialog">
       <div class="wizard-head"><div class="wizard-step active"><b> A|B </b><span>域名管理<small>访问配置</small></span></div><i>›</i><div class="wizard-step"><b>◇</b><span>前台配置<small>自定义前台参数</small></span></div><i>›</i><div class="wizard-step"><b>✓</b><span>提交<small>保存设置</small></span></div><button type="button" class="icon-button close-dialog">×</button></div>
@@ -254,6 +263,6 @@
     </form>
   </dialog>
   <div id="mobileBackdrop" class="backdrop"></div>
-  <script src="/app.js?v=17"></script>
+  <script src="/app.js?v=18"></script>
 </body>
 </html>
