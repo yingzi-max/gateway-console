@@ -4567,7 +4567,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.gate_access(path, domain, ctx, settings):
             return
         if self.enter_redirect(ctx, settings):
+            # 进入时分流：人被 302 带走了，不计访问（见 gate_access 尾部注释）
+            self._pending_visit = None
             return
+        pending = getattr(self, "_pending_visit", None)
+        if pending:
+            self._pending_visit = None
+            STORE.record_event(domain["domain"], "visit", *pending)
         return self.send_resolved_public(ctx, path, settings)
 
     def enter_redirect(self, ctx: dict, settings: dict) -> bool:
@@ -4713,14 +4719,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             self.redirect_to_entry()
             return True
-        # 真正把页面下发出去时才计一次「访问」。
-        # 环境校验页 / 时区探针页 / 人机验证页都在上面 return True 了，
-        # 不会重复计数 —— 以前第一次请求（返回校验页）就记一条，校验通过后
-        # 刷新再记一条，每个访客都被算成两次访问。
+        # 访问计数延后到真正下发页面时（serve_public 分流之后）：
+        # 环境校验页 / 时区探针页 / 人机验证页都在上面 return True 了；
+        # 进入时分流（enter_redirect）会 302 走人，同样不算「访问」——
+        # 否则数据中心里全是被分流掉、根本没进站的人的记录。
         if is_html_page and is_document:
-            STORE.record_event(
-                domain["domain"], "visit", ip, ua_text, path or "/", decision["client_type"],
-            )
+            self._pending_visit = (ip, ua_text, path or "/", decision["client_type"])
+        else:
+            self._pending_visit = None
         return False
 
     def gate_rate_limit(self, path, domain, settings, ip, ua_text, is_html_page, is_document) -> bool:
