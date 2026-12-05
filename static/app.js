@@ -592,8 +592,7 @@ function poolRows(form, role) {
       else if (item.health_active) { title = '当前接收流量'; }
     }
     const certBtn = item.certificate_status === 'active' ? '' : `<button type="button" class="secondary small pool-cert" data-domain="${escapeHtml(item.domain)}">申请证书</button>`;
-    const redBtn = role === 'landing' ? `<button type="button" class="secondary small pool-red-toggle" data-domain="${escapeHtml(item.domain)}" data-manual="${item.health_red ? '0' : '1'}">${item.health_red ? '恢复' : '标红'}</button>` : '';
-    return `<div class="config-domain-row"><span class="${dot}" title="${escapeHtml(title)}"></span><span class="pool-domain-name">${escapeHtml(item.domain)}${role === 'landing' ? ' <small>/' + escapeHtml(item.frontend_entry || 'logo.gif') + '</small>' : ''}</span><span class="row-actions">${certBtn}${redBtn}<button type="button" class="icon-button pool-del" data-domain="${escapeHtml(item.domain)}" title="删除域名">×</button></span></div>`;
+    return `<div class="config-domain-row"><span class="${dot}" title="${escapeHtml(title)}"></span><span class="pool-domain-name">${escapeHtml(item.domain)}${role === 'landing' ? ' <small>/' + escapeHtml(item.frontend_entry || 'logo.gif') + '</small>' : ''}</span><span class="row-actions">${certBtn}<button type="button" class="icon-button pool-del" data-domain="${escapeHtml(item.domain)}" title="删除域名">×</button></span></div>`;
   }).join('');
 }
 function renderPools(form) {
@@ -678,17 +677,6 @@ $('#projectConfigForm').addEventListener('click', async event => {
       const items = await api('/api/domains'); state.domains = items.items; renderPools(form); loadFrontend();
     } catch (error) { toast(error.message, true); }
     finally { certBtn.disabled = false; certBtn.textContent = '申请证书'; }
-  }
-  const redBtn = event.target.closest('.pool-red-toggle');
-  if (redBtn) {
-    const domain = redBtn.dataset.domain; const manual = redBtn.dataset.manual === '1';
-    redBtn.disabled = true;
-    try {
-      await api('/api/domains', { method: 'POST', body: JSON.stringify({ domain, manual_red: manual }) });
-      toast(manual ? '已标记为红，中转流量不会跳到该域名' : '已恢复，重新参与自动检测');
-      const items = await api('/api/domains'); state.domains = items.items; renderPools(form); loadFrontend();
-    } catch (error) { toast(error.message, true); }
-    finally { redBtn.disabled = false; }
   }
 });
 $('#orderSyncDevice').addEventListener('click', () => syncDevices(null));

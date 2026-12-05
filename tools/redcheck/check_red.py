@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """域名防红自动巡检（每 5 分钟跑一次，systemd timer）：
+  - Google Safe Browsing 官方状态查询（透明报告公开接口，无 key）：
+    被标记=2/3 直接判红 —— 日本客户在 Chrome/Line/Safari 看到的红屏就是它
   - Spamhaus DBL + SURBL（邮件黑名单，本地 DNS 直连查询）
   - OpenPhish（全球钓鱼 URL feed，https 拉取）
-  - 手动标红 override.json（后台「标红/恢复」即时生效，优先级最高）
-判定防误报：任一源滞回计分，score>=2 才确认 RED，==1 是 pending；
-确认 RED 后写入状态文件，中转域名据此 302 到健康落地域名。
+判定防误报：DNS/feed 源滞回计分，score>=2 确认 RED，==1 是 pending；
+Safe Browsing 命中是权威信号，直接置 3（立即红）。确认 RED 后写入状态
+文件，中转域名据此 302 到健康落地域名，红域名不参与轮换。
 
 说明：
 - URIBL 对未注册查询者一律返回 127.0.0.1（假命中），已剔除；
-- Spamhaus/SURBL 经公共 DoH 会被拒绝（127.255.255.254 / SERVFAIL），
-  必须用服务器本地 DNS 直连查询才是真实结果。
+- Spamhaus/SURBL 经公共 DoH 会被拒绝，必须用服务器本地 DNS 直连查询。
+- 手动标红 override.json（运维兜底，root 直接写文件，优先级最高）。
+
+Safe Browsing 透明报告接口返回样例：
+  [["sb.ssr",2,false,false,true,false,false,<检测时间ms>,"https://域名",false]]
+状态码：1/4=安全，2=部分内容欺骗性（红），3=恶意/钓鱼（红），6=无数据。
 """
-import json, os, socket, sqlite3, sys, urllib.request, urllib.error
+import json, os, re, socket, sqlite3, sys, urllib.request, urllib.error, urllib.parse
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -24,11 +30,14 @@ OVERRIDE_PATH = "/var/lib/gateway-console/redcheck-override.json"
 LOG_PATH = "/var/log/gateway-redcheck.log"
 ENTRY = "/logo.gif"
 OPENPHISH_FEED = "https://openphish.com/feed.txt"
+SAFEBROWSING_API = ("https://transparencyreport.google.com/transparencyreport/"
+                    "api/v3/safebrowsing/status?site=")
+UA = "Mozilla/5.0 (redcheck; +https://gateway.local)"
 
-# DNS 黑名单源：(源名, 后缀)。OpenPhish 不走 DNS，单独处理。
+# DNS 黑名单源：(源名, 后缀)。openphish/safebrowsing 不走 DNS，单独处理。
 DNS_SOURCES = [("spamhaus", "dbl.spamhaus.org"),
                ("surbl", "multi.surbl.org")]
-SOURCE_NAMES = ["spamhaus", "surbl", "openphish"]
+SOURCE_NAMES = ["safebrowsing", "spamhaus", "surbl", "openphish"]
 
 
 def load_pool():
@@ -74,12 +83,33 @@ def dns_blocked(domain, suffix):
         return None
 
 
+def safebrowsing_blocked(domain):
+    """Google Safe Browsing 官方状态查询（透明报告公开接口，无 key）。
+    返回 True(被标记=红) / False(安全或无数据) / None(查询失败)。
+    """
+    site = urllib.parse.quote("https://" + domain, safe="")
+    req = urllib.request.Request(SAFEBROWSING_API + site, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            text = resp.read(8000).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        log(f"safebrowsing {domain}: query failed {type(exc).__name__}")
+        return None
+    m = re.search(r"\[\"sb\.ssr\",(\d+)", text)
+    if not m:
+        log(f"safebrowsing {domain}: unparsable response")
+        return None
+    code = int(m.group(1))
+    if code in (2, 3):
+        return True   # 2=部分内容欺骗性，3=恶意/钓鱼 —— 红
+    if code in (1, 4, 6):
+        return False  # 1/4=安全，6=无数据
+    return None       # 其他状态码按失败处理，不改分数
+
+
 def openphish_hosts():
     """拉取 OpenPhish 当前钓鱼 URL feed，返回主机名集合；失败返回 None。"""
-    req = urllib.request.Request(
-        OPENPHISH_FEED,
-        headers={"User-Agent": "Mozilla/5.0 (redcheck; +https://gateway.local)"},
-    )
+    req = urllib.request.Request(OPENPHISH_FEED, headers={"User-Agent": UA})
     try:
         with urllib.request.urlopen(req, timeout=25) as resp:
             data = resp.read(2 * 1024 * 1024)
@@ -130,19 +160,20 @@ def main():
     report = {}
     for d in pool:
         src = {}
+        src["safebrowsing"] = safebrowsing_blocked(d)
         for name, suffix in DNS_SOURCES:
             src[name] = dns_blocked(d, suffix)
         src["openphish"] = (d in phish_hosts) if phish_hosts is not None else None
         # 滞回计分：命中 +1（上限 3），干净 -1（下限 0），查询失败不动。
-        # score>=2 才确认红，score==1 是 pending —— 单次抖动不会翻转状态，
-        # 域名红了也不会因为一轮查询抖动就变绿。
+        # Safe Browsing 命中是权威信号，直接置 3（立即红）。
+        # score>=2 确认红，score==1 是 pending —— 单次抖动不会翻转状态。
         scores = {}
         red_sources, pending_sources = [], []
         for name in SOURCE_NAMES:
             r = src[name]
             old = prev.get(d, {}).get(name, 0)
             if r is True:
-                new = min(3, old + 1)
+                new = 3 if name == "safebrowsing" else min(3, old + 1)
             elif r is False:
                 new = max(0, old - 1)
             else:
