@@ -4648,34 +4648,40 @@ class Handler(BaseHTTPRequestHandler):
         settings = STORE.get_settings()
         if self.gate_access(path, domain, ctx, settings):
             return
-        if self.enter_redirect(ctx, settings):
-            # 进入时分流：人被 302 带走了，不计访问（见 gate_access 尾部注释）
-            self._pending_visit = None
-            return
+        split_target = self.enter_redirect(ctx, settings)
         pending = getattr(self, "_pending_visit", None)
         if pending:
             self._pending_visit = None
-            STORE.record_event(domain["domain"], "visit", *pending)
+            if split_target:
+                # 被分流的人也要计访问，但 path 标明「分流 + 跳转地址」，
+                # 数据中心一眼能区分「正常进站」和「分流带走」。
+                STORE.record_event(domain["domain"], "visit", pending[0], pending[1],
+                                   "split→" + split_target, pending[3])
+            else:
+                STORE.record_event(domain["domain"], "visit", *pending)
+        if split_target:
+            return
         return self.send_resolved_public(ctx, path, settings)
 
-    def enter_redirect(self, ctx: dict, settings: dict) -> bool:
+    def enter_redirect(self, ctx: dict, settings: dict) -> str:
         """进入时分流：打开站点入口页时，按设备类型直接 302 到分流地址。
 
         仅在分流开关开启、该设备（iOS/Android 可回落 unknown）配了地址时生效；
         爬虫不参与（走爬虫专用跳转/拦截），本地预览不分流。
+        返回分流目标地址（未分流返回空字符串）。
         """
         if not ctx.get("is_document") or self._preview_host:
-            return False
+            return ""
         client_type, _ = self.current_client()
         target, rule = self.resolve_enter_split(client_type, settings)
         if not target:
-            return False
+            return ""
         self.send_response(302)
         self.send_header("Location", target)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Gateway-Rule", rule)
         self.end_headers()
-        return True
+        return target
 
     def resolve_public_target(self, path: str, domain: dict) -> dict | None:
         """把请求路径解析成实际文件，并判定它是不是「文档页」。
