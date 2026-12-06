@@ -137,6 +137,12 @@ dialog form{max-height:90vh;overflow:auto}
 .pool-add-block{display:flex;gap:10px;align-items:flex-end}
 .pool-add-block textarea{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;resize:vertical;min-height:64px;color:inherit;background:transparent}
 .pool-add-block textarea::placeholder{color:#b0b3bd}
+.client-rule-row{display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:start;padding:8px 0;border-bottom:1px solid var(--line)}
+.client-rule-row textarea{min-height:64px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;resize:vertical;color:inherit;background:transparent}
+.client-rule-row textarea::placeholder{color:#b0b3bd}
+.client-rule-status{grid-column:2;display:flex;flex-wrap:wrap;gap:6px 14px;padding:2px 0 6px}
+.client-rule-url{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#5f6368}
+.client-rule-url-text{word-break:break-all}
 .pool-copy{cursor:pointer}
 .pool-copy:hover{color:#1a3c34;text-decoration:underline}
 .row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}

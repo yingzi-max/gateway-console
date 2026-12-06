@@ -1070,8 +1070,9 @@ def classify_client(ua: str) -> tuple[str, list[str]]:
 def normalize_client_rules(value) -> dict:
     """Coerce the per-client redirect rule map into a clean structure.
 
-    Accepts either {client: "url"} or {client: {"url": ..., "limit": ...}} and
-    always returns one entry per known client type so the UI can bind inputs.
+    Accepts {client: "url"} / {client: {"url":..., "limit":...}} /
+    {client: {"urls": [...], "limit":...}} and multi-line strings ("url1\nurl2").
+    Always returns one entry per known client type so the UI can bind inputs.
     """
     if isinstance(value, str):
         parsed: dict = {}
@@ -1087,19 +1088,25 @@ def normalize_client_rules(value) -> dict:
     rules = {}
     for client in CLIENT_TYPES:
         item = value.get(client)
+        limit_value = 0
+        urls = []
         if isinstance(item, dict):
-            url, limit_value = item.get("url", ""), item.get("limit", 0)
+            limit_value = item.get("limit", 0)
+            if isinstance(item.get("urls"), list):
+                urls = [str(u or "").strip() for u in item["urls"]]
+            elif item.get("url"):
+                urls = [str(item.get("url", "")).strip()]
         elif isinstance(item, str):
-            url, limit_value = item, 0
-        else:
-            url, limit_value = "", 0
-        url = str(url or "").strip()
-        parsed_url = urlparse(url)
-        if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
-            url = ""
+            urls = [part.strip() for part in item.splitlines() if part.strip()]
+            limit_value = 0
+        clean = []
+        for u in urls:
+            parsed_url = urlparse(u)
+            if parsed_url.scheme in ("http", "https") and parsed_url.netloc:
+                clean.append(u)
         limit_text = str(limit_value or "0").strip()
         limit = int(limit_text) if REDIRECT_LIMIT_RE.match(limit_text) else 0
-        rules[client] = {"url": url, "limit": limit, "label": CLIENT_LABELS.get(client, client)}
+        rules[client] = {"urls": clean, "limit": limit, "label": CLIENT_LABELS.get(client, client)}
     return rules
 
 
@@ -3559,7 +3566,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ipregistry/status":
             return self.ipregistry_status()
         if path == "/api/settings":
-            return self.json(200, STORE.get_settings())
+            data = STORE.get_settings()
+            data["client_redirect_health"] = load_redcheck_status()
+            return self.json(200, data)
         if path == "/api/device/list":
             settings = STORE.get_settings()
             devices = fetch_remote_devices(
@@ -4629,15 +4638,20 @@ class Handler(BaseHTTPRequestHandler):
 
         if settings.get("client_redirect_enabled") and not is_bot:
             rules = normalize_client_rules(settings.get("client_redirect_rules", {}))
+            health = load_redcheck_status()
             candidates = [rules.get(client_type, {})]
             if client_type in (CLIENT_IOS, CLIENT_ANDROID):
                 candidates.append(rules.get(CLIENT_UNKNOWN, {}))
             for rule in candidates:
-                pool = [rule] if rule and rule.get("url") else []
-                if pool:
-                    target = STORE.next_client_redirect(client_type, pool)
-                    if target:
-                        return target, f"client_rule:{client_type}"
+                urls = list((rule or {}).get("urls") or [])
+                if not urls:
+                    continue
+                # 红的域名自动剔除；全红时兜底用原池（与中转池同逻辑）
+                alive = [u for u in urls if not health.get(host_only(urlparse(u).netloc), {}).get("red")]
+                pool = [{"url": u, "limit": (rule or {}).get("limit", 0)} for u in (alive or urls)]
+                target = STORE.next_client_redirect(client_type, pool)
+                if target:
+                    return target, f"client_rule:{client_type}"
 
         target = STORE.next_redirect(normalize_redirect_links(settings.get("redirect_links", [])))
         if target:
@@ -4655,11 +4669,16 @@ class Handler(BaseHTTPRequestHandler):
         if client_type == CLIENT_BOT or not settings.get("client_redirect_enabled"):
             return "", "none"
         rules = normalize_client_rules(settings.get("client_redirect_rules", {}))
+        health = load_redcheck_status()
         candidates = [rules.get(client_type, {})]
         if client_type in (CLIENT_IOS, CLIENT_ANDROID):
             candidates.append(rules.get(CLIENT_UNKNOWN, {}))
         for rule in candidates:
-            target = safe_target_url((rule or {}).get("url"))
+            urls = list((rule or {}).get("urls") or [])
+            if not urls:
+                continue
+            alive = [u for u in urls if not health.get(host_only(urlparse(u).netloc), {}).get("red")]
+            target = safe_target_url((alive or urls)[0])
             if target:
                 return target, f"enter_split:{client_type}"
         return "", "none"

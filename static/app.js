@@ -356,17 +356,29 @@ async function loadSettings() {
 
 function renderClientRules(rules) {
   const data = rules && typeof rules === 'object' ? rules : {};
+  const health = (state.settings && state.settings.client_redirect_health) || {};
   $('#clientRuleEditor').innerHTML = CLIENT_SPLIT_TYPES.map(client => {
     const rule = data[client] || {};
-    const url = typeof rule === 'string' ? rule : (rule.url || '');
-    return `<div class="client-rule-row" data-client="${client}"><span class="client-rule-name"><i class="dot dot-${client}"></i>${escapeHtml(CLIENT_LABELS[client])}<small>${client}</small></span><input data-rule-url type="url" value="${escapeHtml(url)}" placeholder="留空则进入时不跳，点击回落到模板跳转链接"><button type="button" class="secondary small client-test-jump" data-client="${client}" title="用该客户端的 UA 测试进入分流">跳转测试</button></div>`;
+    let urls = [];
+    if (typeof rule === 'string') urls = rule.split(/[\s,;]+/).filter(Boolean);
+    else if (Array.isArray(rule.urls)) urls = rule.urls;
+    else if (rule.url) urls = [rule.url];
+    const statusHtml = urls.map(u => {
+      const host = (u.match(/https?:\/\/([^\/:]+)/) || [])[1] || u;
+      const h = health[host] || {};
+      const dot = h.red ? 'dot-red' : (h.pending && h.pending.length ? 'dot-yellow' : 'dot-green');
+      const title = h.red ? '已被拦截，自动剔除' : (h.pending && h.pending.length ? '首次命中待确认' : '正常');
+      return `<div class="client-rule-url"><span class="${dot}" title="${escapeHtml(title)}"></span><span class="client-rule-url-text" title="${escapeHtml(u)}">${escapeHtml(u)}</span></div>`;
+    }).join('');
+    return `<div class="client-rule-row" data-client="${client}"><span class="client-rule-name"><i class="dot dot-${client}"></i>${escapeHtml(CLIENT_LABELS[client])}<small>${client}</small></span><textarea class="client-rule-urls" data-rule-urls rows="3" placeholder="一行一个跳转地址，红了自动剔除；留空则进入时不跳">${escapeHtml(urls.join('\n'))}</textarea><button type="button" class="secondary small client-test-jump" data-client="${client}" title="用该客户端的 UA 测试进入分流">跳转测试</button><div class="client-rule-status">${statusHtml}</div></div>`;
   }).join('');
 }
 
 function readClientRules() {
   const rules = {};
   $$('.client-rule-row', $('#clientRuleEditor')).forEach(row => {
-    rules[row.dataset.client] = { url: $('[data-rule-url]', row).value.trim(), limit: 0 };
+    const urls = ($('[data-rule-urls]', row).value || '').split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+    rules[row.dataset.client] = { urls, limit: 0 };
   });
   return rules;
 }

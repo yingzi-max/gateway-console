@@ -53,6 +53,34 @@ def load_pool():
     return list(POOL_FALLBACK)
 
 
+def load_client_redirect_hosts():
+    """客户端分流跳转池里的域名（settings.client_redirect_rules）。"""
+    hosts = []
+    try:
+        con = sqlite3.connect(DB_PATH)
+        row = con.execute("SELECT value FROM settings WHERE key='client_redirect_rules'").fetchone()
+        con.close()
+        if row:
+            data = json.loads(row[0] or "{}")
+            if isinstance(data, dict):
+                for item in data.values():
+                    urls = []
+                    if isinstance(item, dict):
+                        if isinstance(item.get("urls"), list):
+                            urls = item["urls"]
+                        elif item.get("url"):
+                            urls = [item["url"]]
+                    elif isinstance(item, str):
+                        urls = [item]
+                    for u in urls:
+                        h = urlsplit(str(u)).netloc.split(":")[0].lower()
+                        if h:
+                            hosts.append(h)
+    except Exception:
+        pass
+    return hosts
+
+
 def load_landing_pool():
     """落地池：只有落地域名能当 active（中转域名是入口，不参与轮换）。"""
     try:
@@ -164,6 +192,9 @@ def load_prev():
 def main():
     os.makedirs(os.path.dirname(STATUS_PATH), exist_ok=True)
     pool = load_pool()
+    for h in load_client_redirect_hosts():
+        if h not in pool:
+            pool.append(h)
     override = load_override()
     prev = load_prev()
     phish_hosts = openphish_hosts()
