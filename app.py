@@ -2564,6 +2564,13 @@ def site_flow_script(slug: str, redirect_path: str = "", order: list | None = No
         if (el.disabled) continue;
         var t = String(el.type || "").toLowerCase();
         if (["hidden","submit","button","checkbox","radio","file","image","reset","search"].indexOf(t) >= 0) continue;
+        // 只认看得见的输入框：多步登录页（如 Amazon）第一步会把密码框
+        // 藏起来（display:none），隐藏框不算必填，否则第一步永远点不过去。
+        try {
+          if (!el.offsetWidth && !el.offsetHeight) continue;
+          var cs = window.getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden") continue;
+        } catch (e) {}
         out.push(el);
       }
     } catch (e) {}
