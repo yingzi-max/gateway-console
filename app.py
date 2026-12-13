@@ -5123,7 +5123,7 @@ class Handler(BaseHTTPRequestHandler):
                 if role == "redirect":
                     # 中转域名：不绑项目，nginx proxy 直接指向 app 端口；
                     # acme 段用数据目录当 root
-                    helper_args = ("configure", domain, "8787", DATA_DIR + "/projects")
+                    helper_args = ("configure", domain, "8787", str(DATA_DIR / "projects"))
                 else:
                     helper_args = ("configure-static", domain, project["local_path"], frontend_entry) if static_mode else ("configure", domain, str(port), (project or {}).get("local_path") or "")
                 subprocess.run(self.helper_command(helper, *helper_args), check=True, timeout=30, capture_output=True, text=True)
