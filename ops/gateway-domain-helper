@@ -175,7 +175,7 @@ case "$ACTION" in
       exit 3
     fi
     ROOT_PATH="${3:-$(awk '$1 == "root" {gsub(";", "", $2); print $2; exit}' "$SITES_ENABLED/gateway-$DOMAIN.conf")}"
-    if [[ ! "$ROOT_PATH" =~ ^/var/lib/gateway-console/projects/[a-zA-Z0-9._/-]+$ ]] || [[ ! -d "$ROOT_PATH" ]]; then
+    if [[ ! "$ROOT_PATH" =~ ^/var/lib/gateway-console/projects(/[a-zA-Z0-9._/-]+)?$ ]] || [[ ! -d "$ROOT_PATH" ]]; then
       echo "static project root could not be detected" >&2
       exit 3
     fi
