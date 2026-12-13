@@ -323,15 +323,17 @@ systemctl enable --now "$SERVICE_NAME"
 systemctl enable --now gateway-certbot-renew.timer 2>/dev/null || true
 systemctl reload nginx
 
-sleep 3
-if ! systemctl is-active --quiet "$SERVICE_NAME"; then
-  warn "服务未正常运行，最近日志："
-  journalctl -u "$SERVICE_NAME" --no-pager -n 15
-  die "安装失败"
-fi
-
-HEALTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8787/ 2>/dev/null || true)"
-HEALTH_CODE="${HEALTH_CODE:-000}"
+# 健康检查：首次启动要建库/建索引，可能超过 3 秒；
+# 重试最多 30 秒（每 2 秒一次），避免误报「安装后自检失败」。
+HEALTH_CODE="000"
+for _ in $(seq 1 15); do
+  if systemctl is-active --quiet "$SERVICE_NAME"; then
+    HEALTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8787/ 2>/dev/null || true)"
+    HEALTH_CODE="${HEALTH_CODE:-000}"
+    [[ "$HEALTH_CODE" == "200" ]] && break
+  fi
+  sleep 2
+done
 if [[ "$HEALTH_CODE" != "200" ]]; then
   warn "健康检查返回 HTTP $HEALTH_CODE，最近日志："
   journalctl -u "$SERVICE_NAME" --no-pager -n 15
