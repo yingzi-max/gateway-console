@@ -215,8 +215,8 @@ async function loadEvents() {
     const eventLabels = { visit: '访问', click: '跳转', rejected: '拒绝' };
     $('#eventsBody').innerHTML = data.items.length ? data.items.map(item => {
       const client = item.client_type || 'unknown';
-      return `<tr><td>#${item.id}</td><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.domain)}</td><td><span class="event-type ${item.event_type}">${eventLabels[item.event_type] || escapeHtml(item.event_type)}</span></td><td><span class="client-tag tag-${escapeHtml(client)}">${escapeHtml(CLIENT_LABELS[client] || client)}</span></td><td>${escapeHtml(item.ip)}</td><td class="ua" title="${escapeHtml(item.ua)}">${escapeHtml(item.ua || '-')}</td></tr>`;
-    }).join('') : '<tr><td colspan="7" style="text-align:center;padding:35px;color:#92959e">暂无符合条件的访问记录</td></tr>';
+      return `<tr><td>#${item.id}</td><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.domain)}</td><td><span class="event-type ${item.event_type}">${eventLabels[item.event_type] || escapeHtml(item.event_type)}</span></td><td><span class="client-tag tag-${escapeHtml(client)}">${escapeHtml(CLIENT_LABELS[client] || client)}</span></td><td>${escapeHtml(item.reason || '-')}</td><td>${escapeHtml(item.ip)}</td><td class="ua" title="${escapeHtml(item.ua)}">${escapeHtml(item.ua || '-')}</td></tr>`;
+    }).join('') : '<tr><td colspan="8" style="text-align:center;padding:35px;color:#92959e">暂无符合条件的访问记录</td></tr>';
   } catch (error) { toast(error.message, true); }
 }
 
@@ -779,7 +779,7 @@ $('#orderClear').addEventListener('click', async () => {
 
 /* ---------------- 黑名单中心 ---------------- */
 const blState = { page: 1, total: 0, q: '' };
-const REASON_LABELS = { manual: '手动添加', rate_limit: '频率超限' };
+const REASON_LABELS = { manual: '手动添加', rate_limit: '频率超限', auto_ban: '自动小黑屋' };
 async function loadBlacklist() {
   try {
     const query = new URLSearchParams({ page: blState.page, page_size: 25 });
@@ -797,8 +797,9 @@ async function loadBlacklist() {
         <td>${escapeHtml(reasonText(item.reason))}</td>
         <td class="bl-note">${escapeHtml(item.note || '-')}</td>
         <td>${escapeHtml((item.created_at || '').replace('T', ' ').slice(0, 19))}</td>
+        <td>${item.expires_at ? escapeHtml(item.expires_at.replace('T', ' ').slice(0, 19)) : '永久'}</td>
         <td><button class="secondary small bl-edit">编辑</button> <button class="danger-link bl-del">移除</button></td>
-      </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;padding:35px;color:#92959e">黑名单为空</td></tr>';
+      </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;padding:35px;color:#92959e">黑名单为空</td></tr>';
   } catch (error) { toast(error.message, true); }
 }
 $('#blForm').addEventListener('submit', async event => {

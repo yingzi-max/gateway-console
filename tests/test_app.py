@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import http.cookiejar
 import json
 import os
@@ -5,6 +8,7 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -461,6 +465,7 @@ class AppTest(unittest.TestCase):
             "country_whitelist": "",
             "country_blacklist": "",
             "redirect_links": [],
+            "browser_hw_check": False,
         })
 
         visits_before, _ = app.STORE.events("nested.example.com", "visit", 1, 25)
@@ -532,6 +537,7 @@ class AppTest(unittest.TestCase):
             "ipregistry_api_key": "",
             "country_whitelist": "",
             "country_blacklist": "",
+            "browser_hw_check": False,
             "redirect_links": [
                 {"url": "https://first.example/", "limit": 1},
                 {"url": "https://second.example/", "limit": 0},
@@ -773,6 +779,142 @@ class AppTest(unittest.TestCase):
         self.assertIn("gateway-certbot-renew.timer", installer)
         self.assertTrue((app.ROOT / "ops" / "gateway-certbot-renew.service").is_file())
         self.assertTrue((app.ROOT / "ops" / "gateway-certbot-renew.timer").is_file())
+
+    # ---- 防红加固 2026-12-14：拦截原因落库 / 轮换取消短路 / 自动小黑屋 / 硬件探针 / 索引 ----
+
+    def _signed_env(self, payload: dict) -> str:
+        body = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+        signature = hmac.new(app.CAPTCHA_SECRET, body.encode(), hashlib.sha256).hexdigest()[:32]
+        return f"{body}.{signature}"
+
+    def _make_public(self, domain: str, slug: str):
+        public_root = Path(self.temp.name) / slug
+        public_root.mkdir(parents=True, exist_ok=True)
+        (public_root / "logo.gif").write_text("<html><body>ok</body></html>", encoding="utf-8")
+        project_id = app.STORE.add_project(slug, slug, str(public_root))
+        app.STORE.add_domain(domain, 80, project_id, "logo.gif")
+
+    def test_rejected_events_record_reason(self):
+        """改1：被拦请求把拦截原因写进 events.reason。"""
+        self._make_public("reason.example.com", "reason-project")
+        app.STORE.save_settings({
+            "block_desktop": True, "block_ios": False, "block_android": False,
+            "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
+            "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
+            "browser_hw_check": False,
+        })
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={"Host": "reason.example.com", "User-Agent": self.DEFAULT_UA},
+        )
+        try:
+            self.opener.open(request)
+        except urllib.error.HTTPError as error:
+            self.assertEqual(error.code, 403)
+        _, rows = app.STORE.events("", "rejected", 1, 25)
+        self.assertTrue(rows)
+        self.assertEqual(rows[0]["reason"], "desktop")
+        self.assertEqual(rows[0]["client_type"], "desktop")
+
+    def test_ua_rotation_not_short_circuited(self):
+        """改2：已被 desktop 拦下的请求也要打上 ua_rotation 标签。"""
+        app.STORE.record_event(
+            "d.example.com", "visit", "127.0.0.1",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+            "/",
+        )
+        app.STORE.record_event(
+            "d.example.com", "visit", "127.0.0.1",
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+            "/",
+        )
+        self._make_public("rot.example.com", "rot-project")
+        app.STORE.save_settings({
+            "block_desktop": True, "block_ios": False, "block_android": False,
+            "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
+            "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
+            "browser_hw_check": False,
+        })
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={"Host": "rot.example.com", "User-Agent": self.DEFAULT_UA},
+        )
+        try:
+            self.opener.open(request)
+        except urllib.error.HTTPError:
+            pass
+        _, rows = app.STORE.events("", "rejected", 1, 25)
+        self.assertTrue(rows)
+        self.assertIn("ua_rotation", rows[0]["reason"])
+        self.assertIn("desktop", rows[0]["reason"])
+
+    def test_auto_ban_and_expiry(self):
+        """改3：连续被拒 5 次自动小黑屋，过期后缓存重载自动放行。"""
+        ip = "203.0.113.99"
+        for _ in range(app.STREAK_LIMIT - 1):
+            self.assertFalse(app.STORE.reject_streak_hit(ip))
+        self.assertTrue(app.STORE.reject_streak_hit(ip))
+        self.assertTrue(app.STORE.auto_ban(ip))
+        app.BLACKLIST_LOADED_AT = 0.0
+        self.assertTrue(app.STORE.blacklist_hit(ip))
+        with app.STORE.connect() as db:
+            db.execute("UPDATE blacklist SET expires_at='2000-01-01T00:00:00+00:00' WHERE ip=?", (ip,))
+        app.BLACKLIST_LOADED_AT = 0.0
+        self.assertFalse(app.STORE.blacklist_hit(ip))
+        # 清零逻辑：中途放行后连续计数重来
+        for _ in range(app.STREAK_LIMIT - 1):
+            self.assertFalse(app.STORE.reject_streak_hit(ip))
+        app.STORE.reject_streak_clear(ip)
+        self.assertFalse(app.STORE.reject_streak_hit(ip))
+
+    def test_hw_probe_blocks_fake_touch(self):
+        """改4：触屏点数/显卡特征与 UA 矛盾就拦，真机特征放行。"""
+        self._make_public("hw.example.com", "hw-project")
+        app.STORE.save_settings({
+            "block_desktop": False, "block_ios": False, "block_android": False,
+            "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
+            "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
+            "browser_tz_check": False, "browser_tz_whitelist": [],
+            "browser_hw_check": True,
+        })
+        android_ua = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        ios_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
+
+        def hit(ua: str, payload: dict, ip: str, expect_block: bool):
+            request = urllib.request.Request(
+                self.base + "/logo.gif",
+                headers={
+                    "Host": "hw.example.com", "User-Agent": ua,
+                    "X-Forwarded-For": ip,
+                    "Cookie": f"{app.ENV_COOKIE}={self._signed_env(payload)}",
+                },
+            )
+            blocked = False
+            try:
+                with self.opener.open(request):
+                    pass
+            except urllib.error.HTTPError as error:
+                blocked = error.code == 403
+            self.assertEqual(blocked, expect_block)
+
+        base_env = {"tz": "Asia/Tokyo", "ls": "ja", "t": int(time.time())}
+        hit(android_ua, {**base_env, "tp": 0, "gl": ""}, "203.0.113.11", True)
+        hit(android_ua, {**base_env, "tp": 5, "gl": "Qualcomm Adreno 730"}, "203.0.113.12", False)
+        hit(ios_ua, {**base_env, "tp": 5, "gl": "Apple A16 GPU"}, "203.0.113.13", False)
+        hit(ios_ua, {**base_env, "tp": 2, "gl": "Apple A16 GPU"}, "203.0.113.14", True)
+        hit(android_ua, {**base_env, "tp": 5, "gl": "Google SwiftShader"}, "203.0.113.15", True)
+        _, rows = app.STORE.events("", "rejected", 1, 25)
+        reasons = [r["reason"] for r in rows]
+        self.assertTrue(any("hw_touch" in r for r in reasons))
+        self.assertTrue(any("hw_gl" in r for r in reasons))
+
+    def test_events_ip_time_index_exists(self):
+        """改5：轮换检测查询用的 (ip, created_at) 索引存在。"""
+        with app.STORE.connect() as db:
+            row = db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_events_ip_time'"
+            ).fetchone()
+        self.assertIsNotNone(row)
 
 
 if __name__ == "__main__":

@@ -112,7 +112,7 @@
             <button class="primary" type="submit">查询</button>
           </form>
           <div class="table-wrap">
-            <table><thead><tr><th>编号</th><th>时间</th><th>域名</th><th>类型</th><th>客户端</th><th>IP</th><th>UA</th></tr></thead><tbody id="eventsBody"></tbody></table>
+            <table><thead><tr><th>编号</th><th>时间</th><th>域名</th><th>类型</th><th>客户端</th><th>拦截原因</th><th>IP</th><th>UA</th></tr></thead><tbody id="eventsBody"></tbody></table>
           </div>
           <div class="table-foot"><span id="eventCount">共 0 条</span><button id="eventsPrev" class="secondary small">上一页</button><span id="eventPage">1</span><button id="eventsNext" class="secondary small">下一页</button><button id="clearEvents" class="danger-link" type="button" style="border:1px solid var(--red);border-radius:5px;padding:6px 14px;font-weight:700">🗑 一键清空日志</button></div>
         </section>
@@ -128,7 +128,7 @@
             <button class="primary" type="submit" id="blAddBtn">加入黑名单</button>
           </form>
           <div class="table-wrap">
-            <table><thead><tr><th>编号</th><th>IP</th><th>来源</th><th>备注</th><th>加入时间</th><th>操作</th></tr></thead><tbody id="blBody"></tbody></table>
+            <table><thead><tr><th>编号</th><th>IP</th><th>来源</th><th>备注</th><th>加入时间</th><th>过期时间</th><th>操作</th></tr></thead><tbody id="blBody"></tbody></table>
           </div>
           <div class="table-foot"><span id="blCount">共 0 条</span><button id="blClear" class="danger-link" type="button">🗑 清空黑名单</button><button id="blPrev" class="secondary small">上一页</button><span id="blPage">1</span><button id="blNext" class="secondary small">下一页</button></div>
         </section>
