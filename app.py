@@ -246,6 +246,11 @@ CLIENT_DESKTOP = "desktop"
 CLIENT_UNKNOWN = "unknown"
 CLIENT_BLACKLIST = "blacklist"
 CLIENT_TYPES = (CLIENT_BOT, CLIENT_IOS, CLIENT_ANDROID, CLIENT_DESKTOP, CLIENT_UNKNOWN, CLIENT_BLACKLIST)
+
+# 假 UA 判定的版本上限（2026-12：真实最新 iOS 26.x、Chrome ~144）。
+# 爬虫池常报未来版本（iPhone 27_2_1、Chrome 150~158）。约每 3 个月上调一次。
+IOS_MAX_MAJOR = 26
+CHROME_MAX_MAJOR = 146
 CLIENT_LABELS = {
     CLIENT_BOT: "爬虫/自动化",
     CLIENT_IOS: "iOS 设备",
@@ -4553,49 +4558,36 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def ua_rotation_hit(self) -> bool:
-        """同一 IP 短时间内轮换多个设备指纹 → 爬虫。
+        """UA 里的版本号根本不存在 → 爬虫伪造设备指纹。
 
-        真实设备的 UA 是固定的：一台 iPhone 只有一个 iOS 小版本，
-        一台安卓只有一个 Chrome 主版本。同一个 IP 在 10 分钟内同时
-        出现多个 iOS 版本或 3 个以上 Chrome 主版本，就是自动化工具在
-        用 UA 池伪造多设备踩点（实测日本爬虫池 38 分钟换 8 个版本）。
+        实测爬虫池会报「未来版本」的 UA：iPhone OS 27_2_1、Chrome
+        150~158（2026-12 时真实最新：iOS 26.x、Chrome ~144），
+        真机不可能出现这种版本。
+
+        重要：绝不能按「同 IP 多个 UA」判定——日本运营商大量使用
+        CGNAT，成百上千真实客户共享同一个出口 IP，多设备多 UA
+        完全正常，按 IP 判会误杀真实流量（CI 测试也验证过这点）。
+        阈值随时间上涨，约每 3 个月上调一次（见 CHROME_MAX / IOS_MAX）。
         """
         ua = self.headers.get("User-Agent", "")
         if not ua:
             return False
-        ip = self.client_ip()
-        try:
-            with STORE.connect() as db:
-                rows = db.execute(
-                    "SELECT DISTINCT ua FROM events WHERE ip=? AND event_type IN ('visit','rejected') "
-                    "AND ua<>'' AND julianday(created_at) >= julianday('now','-10 minutes')",
-                    (ip,),
-                ).fetchall()
-        except sqlite3.DatabaseError:
-            return False
-        pool = [row["ua"] for row in rows] + [ua]
-        ua_set = {u.lower() for u in pool}
-        ios_versions = {m.group(1) for u in pool for m in [re.search(r"iphone os ([\d_]+)", u, re.I)] if m}
-        chrome_versions = {m.group(1) for u in pool for m in [re.search(r"chrome/(\d+)", u, re.I)] if m}
-        platforms = set()
-        for u in ua_set:
-            if "android" in u:
-                platforms.add("android")
-            if "iphone" in u or "ipad" in u:
-                platforms.add("ios")
-        # 判定条件（命中任一即爬虫）：
-        #   1) 同 IP 同时出现 Android 和 iOS 两类 UA —— 一台真实设备只有一个平台；
-        #   2) 同一平台内多个版本号（iPhone 18_6/18_7、Chrome 150/155）——真机版本不会变；
-        #   3) 同 IP 10 分钟内出现 3 种以上 UA。
-        # 实测爬虫池：一个 IP 混用 Android Chrome + iPhone 18_6（跨平台），
-        # 或 8 个 Chrome 版本轮换。家庭 WiFi 两三种真实设备误伤概率低，
-        # 且误拦只影响一次会话，漏拦会让整批爬虫踩点。
-        if len(ua_set) >= 2 and len(platforms) >= 2:
-            return True
-        if len(ios_versions) >= 2 or len(chrome_versions) >= 3:
-            return True
-        if len(ua_set) >= 3:
-            return True
+        ios_match = re.search(r"iphone os ([\d_]+)", ua, re.I)
+        if ios_match:
+            try:
+                major = int(ios_match.group(1).split("_")[0])
+            except ValueError:
+                major = 0
+            if major > IOS_MAX_MAJOR:
+                return True
+        chrome_match = re.search(r"chrome/(\d+)", ua, re.I)
+        if chrome_match:
+            try:
+                major = int(chrome_match.group(1))
+            except ValueError:
+                major = 0
+            if major > CHROME_MAX_MAJOR:
+                return True
         return False
 
     def guard_decision(self):
