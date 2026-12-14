@@ -4627,12 +4627,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def ua_rotation_hit(self) -> bool:
-        """同一 IP 短时间内轮换多个设备指纹 → 爬虫。
+        """同一 IP 在 24 小时内出现第二种身份（不同的 UA）→ 爬虫。
 
-        一台真实设备只有一个平台、一个系统/浏览器版本；同一个 IP 在
-        10 分钟内出现 Android+iOS 跨平台 UA、同平台多个版本号、或
-        3 种以上 UA，就是自动化工具在用 UA 池伪造多设备踩点
-        （实测日本爬虫池 38 分钟换 8 个 Chrome 版本 + 多个 iOS 版本）。
+        大哥拍板（2026-12-15）：窗口从 10 分钟拉长到 24 小时；不再需要
+        跨平台/多版本/3 种 UA 的组合条件——24 小时内同 IP 只要换过身份
+        （出现第二条不同 UA）就直接拦。真实设备身份固定；爬虫池换 UA
+        必死（106.161.65.206 这种 30 分钟定时交替身份的在窗口内无处可躲）。
         """
         ua = self.headers.get("User-Agent", "")
         if not ua:
@@ -4642,28 +4642,14 @@ class Handler(BaseHTTPRequestHandler):
             with STORE.connect() as db:
                 rows = db.execute(
                     "SELECT DISTINCT ua FROM events WHERE ip=? AND event_type IN ('visit','rejected') "
-                    "AND ua<>'' AND julianday(created_at) >= julianday('now','-10 minutes')",
+                    "AND ua<>'' AND julianday(created_at) >= julianday('now','-24 hours')",
                     (ip,),
                 ).fetchall()
         except sqlite3.DatabaseError:
             return False
-        pool = [row["ua"] for row in rows] + [ua]
-        ua_set = {u.lower() for u in pool}
-        ios_versions = {m.group(1) for u in pool for m in [re.search(r"iphone os ([\d_]+)", u, re.I)] if m}
-        chrome_versions = {m.group(1) for u in pool for m in [re.search(r"chrome/(\d+)", u, re.I)] if m}
-        platforms = set()
-        for u in ua_set:
-            if "android" in u:
-                platforms.add("android")
-            if "iphone" in u or "ipad" in u:
-                platforms.add("ios")
-        if len(ua_set) >= 2 and len(platforms) >= 2:
-            return True
-        if len(ios_versions) >= 2 or len(chrome_versions) >= 3:
-            return True
-        if len(ua_set) >= 3:
-            return True
-        return False
+        pool = {row["ua"].lower() for row in rows}
+        pool.add(ua.lower())
+        return len(pool) >= 2
 
     def ua_version_conflict(self) -> bool:
         """UA 内部 iOS 版本与 Safari Version 对不上 → 伪造设备。

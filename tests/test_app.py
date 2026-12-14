@@ -669,7 +669,8 @@ class AppTest(unittest.TestCase):
         })
         original_request = urllib.request.Request(
             self.base + "/logo.gif",
-            headers={"Host": "public.example.com", "User-Agent": "Mozilla/5.0 Mobile"},
+            headers={"Host": "public.example.com", "User-Agent": "Mozilla/5.0 Mobile",
+                     "X-Forwarded-For": "203.0.113.20"},
         )
         with self.opener.open(original_request) as response:
             original_html = response.read()
