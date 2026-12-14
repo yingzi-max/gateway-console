@@ -4553,6 +4553,45 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
+    def ua_rotation_hit(self) -> bool:
+        """同一 IP 短时间内轮换多个设备指纹 → 爬虫。
+
+        一台真实设备只有一个平台、一个系统/浏览器版本；同一个 IP 在
+        10 分钟内出现 Android+iOS 跨平台 UA、同平台多个版本号、或
+        3 种以上 UA，就是自动化工具在用 UA 池伪造多设备踩点
+        （实测日本爬虫池 38 分钟换 8 个 Chrome 版本 + 多个 iOS 版本）。
+        """
+        ua = self.headers.get("User-Agent", "")
+        if not ua:
+            return False
+        ip = self.client_ip()
+        try:
+            with STORE.connect() as db:
+                rows = db.execute(
+                    "SELECT DISTINCT ua FROM events WHERE ip=? AND event_type IN ('visit','rejected') "
+                    "AND ua<>'' AND julianday(created_at) >= julianday('now','-10 minutes')",
+                    (ip,),
+                ).fetchall()
+        except sqlite3.DatabaseError:
+            return False
+        pool = [row["ua"] for row in rows] + [ua]
+        ua_set = {u.lower() for u in pool}
+        ios_versions = {m.group(1) for u in pool for m in [re.search(r"iphone os ([\d_]+)", u, re.I)] if m}
+        chrome_versions = {m.group(1) for u in pool for m in [re.search(r"chrome/(\d+)", u, re.I)] if m}
+        platforms = set()
+        for u in ua_set:
+            if "android" in u:
+                platforms.add("android")
+            if "iphone" in u or "ipad" in u:
+                platforms.add("ios")
+        if len(ua_set) >= 2 and len(platforms) >= 2:
+            return True
+        if len(ios_versions) >= 2 or len(chrome_versions) >= 3:
+            return True
+        if len(ua_set) >= 3:
+            return True
+        return False
+
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
         ip_now = self.client_ip()
@@ -4581,6 +4620,9 @@ class Handler(BaseHTTPRequestHandler):
         is_bot = client_type == CLIENT_BOT
         if is_bot and not reasons:
             reasons.append("bot")
+        # 同 IP 轮换设备指纹 = 爬虫在换 UA 池（跨平台/多版本/3 种以上 UA）
+        if not reasons and self.ua_rotation_hit():
+            reasons.append("ua_rotation")
 
         # 浏览器语言拦截：仅放行白名单语言（依据 Accept-Language，服务端可判）
         if bool(settings.get("browser_lang_check")) and not reasons:
@@ -4971,6 +5013,9 @@ class Handler(BaseHTTPRequestHandler):
             decision = self.guard_decision()
             if not decision["allowed"]:
                 client_type = decision["client_type"]
+                # UA 轮换拦截单独标记，便于统计拦爬虫数
+                if "ua_rotation" in decision["reasons"]:
+                    client_type = "ua_rotation"
                 STORE.record_event(
                     domain["domain"], "rejected", ip, ua_text, path or "/", client_type,
                 )

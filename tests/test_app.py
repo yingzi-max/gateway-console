@@ -38,6 +38,11 @@ class AppTest(unittest.TestCase):
         jar = http.cookiejar.CookieJar()
         cls.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
+    def setUp(self):
+        # 每个测试方法独立：清空访问流水，避免上一条测试在同一 IP（127.0.0.1）
+        # 留下的多种 UA 记录触发 UA 轮换检测，污染本条断言。
+        app.STORE.clear_events()
+
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
@@ -637,7 +642,8 @@ class AppTest(unittest.TestCase):
         })
         guard_request = urllib.request.Request(
             self.base + "/guard/check",
-            headers={"Host": "public.example.com", "User-Agent": "Mozilla/5.0 Android Mobile"},
+            headers={"Host": "public.example.com", "User-Agent": "Mozilla/5.0 Android Mobile",
+                     "X-Forwarded-For": "203.0.113.55"},
         )
         with mock.patch("app.urllib.request.urlopen", return_value=RegistryResponse()):
             with self.opener.open(guard_request) as response:
