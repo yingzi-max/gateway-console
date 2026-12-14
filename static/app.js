@@ -1,10 +1,10 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { captchaId: '', eventPage: 1, eventTotal: 0, orderPage: 1, orderTotal: 0, projects: [], domains: [], catalog: [], settings: {}, clients: [] };
-const CLIENT_TYPES = ['bot', 'ios', 'android', 'desktop', 'unknown'];
+const CLIENT_TYPES = ['bot', 'ios', 'android', 'desktop', 'unknown', 'ua_rotation'];
 /* 进入时分流只作用于真人客户端；爬虫走下方「爬虫专用跳转」，不在此列表 */
 const CLIENT_SPLIT_TYPES = ['ios', 'android', 'desktop', 'unknown'];
-const CLIENT_LABELS = { bot: '爬虫/自动化', ios: 'iOS 设备', android: 'Android 设备', desktop: '电脑端', unknown: '未知客户端' };
+const CLIENT_LABELS = { bot: '爬虫/自动化', ios: 'iOS 设备', android: 'Android 设备', desktop: '电脑端', unknown: '未知客户端', ua_rotation: 'UA轮换爬虫' };
 const CLIENT_PRESETS = [
   { label: 'iPhone', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
   { label: 'Android', ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' },

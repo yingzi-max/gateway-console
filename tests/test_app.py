@@ -847,6 +847,7 @@ class AppTest(unittest.TestCase):
         self.assertTrue(rows)
         self.assertIn("ua_rotation", rows[0]["reason"])
         self.assertIn("desktop", rows[0]["reason"])
+        self.assertEqual(rows[0]["client_type"], "ua_rotation")
 
     def test_auto_ban_and_expiry(self):
         """改3：连续被拒 5 次自动小黑屋，过期后缓存重载自动放行。"""
