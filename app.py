@@ -4574,12 +4574,29 @@ class Handler(BaseHTTPRequestHandler):
         except sqlite3.DatabaseError:
             return False
         pool = [row["ua"] for row in rows] + [ua]
+        ua_set = {u.lower() for u in pool}
         ios_versions = {m.group(1) for u in pool for m in [re.search(r"iphone os ([\d_]+)", u, re.I)] if m}
         chrome_versions = {m.group(1) for u in pool for m in [re.search(r"chrome/(\d+)", u, re.I)] if m}
-        # 阈值要躲开正常场景：家庭/公司同一出口 IP 可能有 2 台 iPhone、
-        # 2 台安卓同时访问，所以 iOS 版本 >=3、Chrome 主版本 >=3 才算爬虫池
-        # （实测爬虫池一次轮换 8 个 Chrome 版本、3 个 iOS 版本）。
-        return len(ios_versions) >= 3 or len(chrome_versions) >= 3
+        platforms = set()
+        for u in ua_set:
+            if "android" in u:
+                platforms.add("android")
+            if "iphone" in u or "ipad" in u:
+                platforms.add("ios")
+        # 判定条件（命中任一即爬虫）：
+        #   1) 同 IP 同时出现 Android 和 iOS 两类 UA —— 一台真实设备只有一个平台；
+        #   2) 同一平台内多个版本号（iPhone 18_6/18_7、Chrome 150/155）——真机版本不会变；
+        #   3) 同 IP 10 分钟内出现 3 种以上 UA。
+        # 实测爬虫池：一个 IP 混用 Android Chrome + iPhone 18_6（跨平台），
+        # 或 8 个 Chrome 版本轮换。家庭 WiFi 两三种真实设备误伤概率低，
+        # 且误拦只影响一次会话，漏拦会让整批爬虫踩点。
+        if len(ua_set) >= 2 and len(platforms) >= 2:
+            return True
+        if len(ios_versions) >= 2 or len(chrome_versions) >= 3:
+            return True
+        if len(ua_set) >= 3:
+            return True
+        return False
 
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
