@@ -4592,25 +4592,6 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
-    def ua_version_conflict(self) -> bool:
-        """UA 内部的 iOS 版本和 Safari 版本对不上 → 伪造设备。
-
-        真实 iPhone Safari 的 UA 两个版本永远同主版本：
-            iPhone OS 18_6 ... Version/18.6
-            iPhone OS 26_1 ... Version/26.1
-        爬虫伪造时经常拼错：iPhone OS 18_7 + Version/26.6.1。
-        这个判定只比 UA 内部两个数字，不需要知道当前最新版本，
-        永远不会因为版本更新而失效；不带 Version/ 的 WebView UA 不判。
-        """
-        ua = self.headers.get("User-Agent", "")
-        ios_match = re.search(r"iphone os ([\d_]+)", ua, re.I)
-        ver_match = re.search(r"version/([\d.]+)", ua, re.I)
-        if not ios_match or not ver_match:
-            return False
-        ios_major = ios_match.group(1).split("_")[0]
-        safari_major = ver_match.group(1).split(".")[0]
-        return bool(ios_major) and bool(safari_major) and ios_major != safari_major
-
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
         ip_now = self.client_ip()
@@ -4642,9 +4623,6 @@ class Handler(BaseHTTPRequestHandler):
         # 同 IP 轮换设备指纹 = 爬虫在换 UA 池（跨平台/多版本/3 种以上 UA）
         if not reasons and self.ua_rotation_hit():
             reasons.append("ua_rotation")
-        # UA 里 iOS 版本和 Safari 版本对不上 = 伪造 UA（拼错版本号）
-        if not reasons and self.ua_version_conflict():
-            reasons.append("ua_fake")
 
         # 浏览器语言拦截：仅放行白名单语言（依据 Accept-Language，服务端可判）
         if bool(settings.get("browser_lang_check")) and not reasons:
@@ -4896,22 +4874,6 @@ class Handler(BaseHTTPRequestHandler):
     def serve_public(self, path: str, domain: dict):
         ctx = self.resolve_public_target(path, domain)
         if ctx is None:
-            # 不存在的无扩展名路径 / 敏感文件探测 → 扫描器行为，记 bot 流水。
-            # 真人只会访问项目页面和资源（都有扩展名），随机串路径
-            # （/ap/signin、/akmon/、/rfeOIgama…）一定是自动化扫描。
-            probe = unquote(path or "/").strip("/")
-            # 业务接口前缀不算扫描（这些是站内脚本/后台请求的路径）
-            reserved = ("api/", "__gateway/", "guard/", "track/", "flow/", "captcha/",
-                        "__preview/", "__client/", "assets/", "images/", "css/", "js/")
-            last_seg = probe.rsplit("/", 1)[-1] if probe else ""
-            is_scan = (bool(probe) and not probe.startswith(reserved) and "." not in last_seg) or bool(
-                re.search(r"\.(php\d?|env|git|asp|aspx|jsp|bak|sql|ini|log|sh|ya?ml)$", probe, re.I)
-            )
-            if is_scan:
-                STORE.record_event(
-                    domain["domain"], "rejected", self.client_ip(),
-                    self.headers.get("User-Agent", ""), path or "/", CLIENT_BOT,
-                )
             return self.send_error(404)
         settings = STORE.get_settings()
         if self.gate_access(path, domain, ctx, settings):
