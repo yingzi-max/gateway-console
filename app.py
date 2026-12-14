@@ -5002,6 +5002,9 @@ class Handler(BaseHTTPRequestHandler):
             decision = self.guard_decision()
             if not decision["allowed"]:
                 client_type = decision["client_type"]
+                # UA 轮换拦截单独标记，便于后台统计「拦了多少爬虫」
+                if "ua_rotation" in decision["reasons"]:
+                    client_type = "ua_rotation"
                 STORE.record_event(
                     domain["domain"], "rejected", ip, ua_text, path or "/", client_type,
                 )
