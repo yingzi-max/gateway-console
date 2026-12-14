@@ -4592,6 +4592,23 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def ua_version_conflict(self) -> bool:
+        """UA 内部 iOS 版本与 Safari Version 对不上 → 伪造设备。
+
+        真实 iPhone Safari 的 UA 中两个版本永远同主版本
+        （iPhone OS 18_6 ... Version/18.6）；爬虫拼装时经常写错
+        （iPhone OS 18_7 + Version/27.2）。只比 UA 内部两个数字，
+        不依赖当前最新版本，永不过时；不带 Version/ 的 WebView 不判。
+        """
+        ua = self.headers.get("User-Agent", "")
+        ios_match = re.search(r"iphone os ([\d_]+)", ua, re.I)
+        ver_match = re.search(r"version/([\d.]+)", ua, re.I)
+        if not ios_match or not ver_match:
+            return False
+        ios_major = ios_match.group(1).split("_")[0]
+        safari_major = ver_match.group(1).split(".")[0]
+        return bool(ios_major) and bool(safari_major) and ios_major != safari_major
+
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
         ip_now = self.client_ip()
@@ -4623,6 +4640,9 @@ class Handler(BaseHTTPRequestHandler):
         # 同 IP 轮换设备指纹 = 爬虫在换 UA 池（跨平台/多版本/3 种以上 UA）
         if not reasons and self.ua_rotation_hit():
             reasons.append("ua_rotation")
+        # UA 内部 iOS 版本与 Safari Version 对不上 = 伪造 UA
+        if not reasons and self.ua_version_conflict():
+            reasons.append("ua_fake")
 
         # 浏览器语言拦截：仅放行白名单语言（依据 Accept-Language，服务端可判）
         if bool(settings.get("browser_lang_check")) and not reasons:
