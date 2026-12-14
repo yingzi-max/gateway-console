@@ -247,10 +247,6 @@ CLIENT_UNKNOWN = "unknown"
 CLIENT_BLACKLIST = "blacklist"
 CLIENT_TYPES = (CLIENT_BOT, CLIENT_IOS, CLIENT_ANDROID, CLIENT_DESKTOP, CLIENT_UNKNOWN, CLIENT_BLACKLIST)
 
-# 假 UA 判定的版本上限（2026-12：真实最新 iOS 26.x、Chrome ~144）。
-# 爬虫池常报未来版本（iPhone 27_2_1、Chrome 150~158）。约每 3 个月上调一次。
-IOS_MAX_MAJOR = 26
-CHROME_MAX_MAJOR = 146
 CLIENT_LABELS = {
     CLIENT_BOT: "爬虫/自动化",
     CLIENT_IOS: "iOS 设备",
@@ -4557,39 +4553,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
-    def ua_rotation_hit(self) -> bool:
-        """UA 里的版本号根本不存在 → 爬虫伪造设备指纹。
-
-        实测爬虫池会报「未来版本」的 UA：iPhone OS 27_2_1、Chrome
-        150~158（2026-12 时真实最新：iOS 26.x、Chrome ~144），
-        真机不可能出现这种版本。
-
-        重要：绝不能按「同 IP 多个 UA」判定——日本运营商大量使用
-        CGNAT，成百上千真实客户共享同一个出口 IP，多设备多 UA
-        完全正常，按 IP 判会误杀真实流量（CI 测试也验证过这点）。
-        阈值随时间上涨，约每 3 个月上调一次（见 CHROME_MAX / IOS_MAX）。
-        """
-        ua = self.headers.get("User-Agent", "")
-        if not ua:
-            return False
-        ios_match = re.search(r"iphone os ([\d_]+)", ua, re.I)
-        if ios_match:
-            try:
-                major = int(ios_match.group(1).split("_")[0])
-            except ValueError:
-                major = 0
-            if major > IOS_MAX_MAJOR:
-                return True
-        chrome_match = re.search(r"chrome/(\d+)", ua, re.I)
-        if chrome_match:
-            try:
-                major = int(chrome_match.group(1))
-            except ValueError:
-                major = 0
-            if major > CHROME_MAX_MAJOR:
-                return True
-        return False
-
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
         ip_now = self.client_ip()
@@ -4618,9 +4581,6 @@ class Handler(BaseHTTPRequestHandler):
         is_bot = client_type == CLIENT_BOT
         if is_bot and not reasons:
             reasons.append("bot")
-        # 同 IP 换多个设备指纹 = 爬虫在轮换 UA 池（真实设备 UA 固定）
-        if not reasons and self.ua_rotation_hit():
-            reasons.append("ua_rotation")
 
         # 浏览器语言拦截：仅放行白名单语言（依据 Accept-Language，服务端可判）
         if bool(settings.get("browser_lang_check")) and not reasons:
@@ -5011,9 +4971,6 @@ class Handler(BaseHTTPRequestHandler):
             decision = self.guard_decision()
             if not decision["allowed"]:
                 client_type = decision["client_type"]
-                # UA 轮换拦截单独标记，便于后台统计「拦了多少爬虫」
-                if "ua_rotation" in decision["reasons"]:
-                    client_type = "ua_rotation"
                 STORE.record_event(
                     domain["domain"], "rejected", ip, ua_text, path or "/", client_type,
                 )
