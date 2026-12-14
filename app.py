@@ -5252,7 +5252,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(503, {"error": "request failed"})
         domain_row = next((item for item in STORE.domains() if item["domain"] == domain), None)
         project = STORE.project(domain_row["project_id"]) if domain_row and domain_row.get("project_id") else None
-        helper_args = ("certificate", domain, project["local_path"], domain_row.get("frontend_entry", "index.html")) if project else ("certificate", domain)
+        if domain_row and domain_row.get("role") == "redirect":
+            # 中转域名的 nginx 站根是数据目录下的 projects（不绑项目），
+            # webroot 必须与 nginx conf 的 root 一致，否则 certbot 写错地方、挑战 404。
+            helper_args = ("certificate", domain, str(DATA_DIR / "projects"), domain_row.get("frontend_entry", "index.html"))
+        elif project:
+            helper_args = ("certificate", domain, project["local_path"], domain_row.get("frontend_entry", "index.html"))
+        else:
+            helper_args = ("certificate", domain)
         try:
             subprocess.run(self.helper_command(helper, *helper_args), check=True, timeout=180, capture_output=True, text=True)
             STORE.set_certificate(domain, "active")
