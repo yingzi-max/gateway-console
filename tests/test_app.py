@@ -465,8 +465,7 @@ class AppTest(unittest.TestCase):
             "country_whitelist": "",
             "country_blacklist": "",
             "redirect_links": [],
-            "browser_hw_check": False,
-        })
+                    })
 
         visits_before, _ = app.STORE.events("nested.example.com", "visit", 1, 25)
         entry_request = urllib.request.Request(
@@ -537,8 +536,7 @@ class AppTest(unittest.TestCase):
             "ipregistry_api_key": "",
             "country_whitelist": "",
             "country_blacklist": "",
-            "browser_hw_check": False,
-            "redirect_links": [
+                        "redirect_links": [
                 {"url": "https://first.example/", "limit": 1},
                 {"url": "https://second.example/", "limit": 0},
             ],
@@ -802,8 +800,7 @@ class AppTest(unittest.TestCase):
             "block_desktop": True, "block_ios": False, "block_android": False,
             "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
             "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
-            "browser_hw_check": False,
-        })
+                    })
         request = urllib.request.Request(
             self.base + "/logo.gif",
             headers={"Host": "reason.example.com", "User-Agent": self.DEFAULT_UA},
@@ -834,8 +831,7 @@ class AppTest(unittest.TestCase):
             "block_desktop": True, "block_ios": False, "block_android": False,
             "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
             "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
-            "browser_hw_check": False,
-        })
+                    })
         request = urllib.request.Request(
             self.base + "/logo.gif",
             headers={"Host": "rot.example.com", "User-Agent": self.DEFAULT_UA},
@@ -869,46 +865,6 @@ class AppTest(unittest.TestCase):
         app.STORE.reject_streak_clear(ip)
         self.assertFalse(app.STORE.reject_streak_hit(ip))
 
-    def test_hw_probe_blocks_fake_touch(self):
-        """改4：触屏点数/显卡特征与 UA 矛盾就拦，真机特征放行。"""
-        self._make_public("hw.example.com", "hw-project")
-        app.STORE.save_settings({
-            "block_desktop": False, "block_ios": False, "block_android": False,
-            "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
-            "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
-            "browser_tz_check": False, "browser_tz_whitelist": [],
-            "browser_hw_check": True,
-        })
-        android_ua = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        ios_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
-
-        def hit(ua: str, payload: dict, ip: str, expect_block: bool):
-            request = urllib.request.Request(
-                self.base + "/logo.gif",
-                headers={
-                    "Host": "hw.example.com", "User-Agent": ua,
-                    "X-Forwarded-For": ip,
-                    "Cookie": f"{app.ENV_COOKIE}={self._signed_env(payload)}",
-                },
-            )
-            blocked = False
-            try:
-                with self.opener.open(request):
-                    pass
-            except urllib.error.HTTPError as error:
-                blocked = error.code == 403
-            self.assertEqual(blocked, expect_block)
-
-        base_env = {"tz": "Asia/Tokyo", "ls": "ja", "t": int(time.time())}
-        hit(android_ua, {**base_env, "tp": 0, "gl": ""}, "203.0.113.11", True)
-        hit(android_ua, {**base_env, "tp": 5, "gl": "Qualcomm Adreno 730"}, "203.0.113.12", False)
-        hit(ios_ua, {**base_env, "tp": 5, "gl": "Apple A16 GPU"}, "203.0.113.13", False)
-        hit(ios_ua, {**base_env, "tp": 2, "gl": "Apple A16 GPU"}, "203.0.113.14", True)
-        hit(android_ua, {**base_env, "tp": 5, "gl": "Google SwiftShader"}, "203.0.113.15", True)
-        _, rows = app.STORE.events("", "rejected", 1, 25)
-        reasons = [r["reason"] for r in rows]
-        self.assertTrue(any("hw_touch" in r for r in reasons))
-        self.assertTrue(any("hw_gl" in r for r in reasons))
 
     def test_events_ip_time_index_exists(self):
         """改5：轮换检测查询用的 (ip, created_at) 索引存在。"""

@@ -234,8 +234,6 @@ SETTINGS_DEFAULTS = {
     "browser_lang_whitelist": [],
     "browser_tz_check": False,
     "browser_tz_whitelist": [],
-    # 硬件特征矛盾检测：探针页收集触屏点数/显卡特征，与 UA 声称的设备对不上就拦
-    "browser_hw_check": True,
     # 访问频率封锁：窗口内页面请求数超限直接拉黑（黑名单中心可管理）
     "rate_check_enabled": False,
     "rate_window_seconds": 60,
@@ -458,14 +456,11 @@ p{font-size:13px;color:#5d6b66;margin:0}
 <div class="box"><div class="spin"></div><p id="m">セキュリティを確認しています...</p></div>
 <script>
 (function(){
-var d={tz:"",ls:"",tp:null,gl:""};
+var d={tz:"",ls:""};
 try{d.tz=Intl.DateTimeFormat().resolvedOptions().timeZone||"";}catch(e){}
 try{d.ls=(navigator.languages||[navigator.language||""]).join(",");}catch(e){}
-try{d.tp=navigator.maxTouchPoints;}catch(e){}
-try{var cv=document.createElement("canvas");var g=cv.getContext("webgl")||cv.getContext("experimental-webgl");
-if(g){var ex=g.getExtension("WEBGL_debug_renderer_info");d.gl=(ex?g.getParameter(ex.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER))||"";}}catch(e){}
 fetch(__PROBE_URL__,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-body:JSON.stringify({token:%%TOKEN%%,tz:d.tz,langs:d.ls,tp:d.tp,gl:d.gl})})
+body:JSON.stringify({token:%%TOKEN%%,tz:d.tz,langs:d.ls})})
 .then(function(r){return r.json();})
 .then(function(j){if(j&&j.ok){location.reload();}else{document.getElementById("m").textContent="読み込みに失敗しました。ページを再読み込みしてください。";}})
 .catch(function(){setTimeout(function(){location.reload();},1500);});
@@ -2197,7 +2192,6 @@ class Store:
             "captcha_enabled", "captcha_ttl_seconds", "captcha_max_tries",
             "browser_lang_check", "browser_lang_whitelist",
             "browser_tz_check", "browser_tz_whitelist",
-            "browser_hw_check",
             "rate_check_enabled", "rate_window_seconds", "rate_max_requests",
             "remote_url", "remote_token", "device_match_window",
         }
@@ -4531,12 +4525,6 @@ class Handler(BaseHTTPRequestHandler):
         token = str(data.get("token", ""))
         tz = str(data.get("tz", "")).strip()[:64]
         langs = str(data.get("langs", "")).strip()[:200]
-        tp_raw = data.get("tp")
-        try:
-            tp = int(tp_raw) if tp_raw not in (None, "") else None
-        except (TypeError, ValueError):
-            tp = None
-        gl = str(data.get("gl", "")).strip()[:120]
         ip = self.client_ip()
         with ENV_LOCK:
             entry = ENV_CHALLENGES.pop(token, None)
@@ -4544,7 +4532,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(400, {"ok": False, "error": "TOKEN_INVALID"})
         if not tz:
             return self.json(400, {"ok": False, "error": "NO_TZ"})
-        cookie = self.issue_signed_cookie(ENV_COOKIE, {"tz": tz, "ls": langs, "tp": tp, "gl": gl, "t": int(time.time())})
+        cookie = self.issue_signed_cookie(ENV_COOKIE, {"tz": tz, "ls": langs, "t": int(time.time())})
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header(
@@ -5159,49 +5147,26 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def gate_timezone(self, path, domain, settings, ip, ua_text, is_html_page) -> bool:
-        """浏览器时区白名单 + 硬件特征矛盾：没有探针结果先出探针页，不一致就拦截。
+        """浏览器时区白名单：没有探针结果先出探针页，不在白名单就拦截。
 
-        硬件判定只看「取到了且硬矛盾」的信号，取不到不判：
-          - iOS 设备触屏点数 != 5 → 拦（真 iPhone/iPad 永远是 5）
-          - Android 设备触屏点数 == 0 → 拦（真手机至少 1，桌面浏览器才是 0）
-          - 显卡特征是 SwiftShader/llvmpipe（纯软件渲染）→ 拦（真手机硬件 GPU 不会出现）
+        （2026-12-15 大哥拍板：硬件特征探针已删，24 小时轮换规则强度足够。）
         """
         tz_wl = {str(x).strip() for x in (settings.get("browser_tz_whitelist") or []) if str(x).strip()}
-        tz_on = bool(settings.get("browser_tz_check")) and bool(tz_wl)
-        hw_on = bool(settings.get("browser_hw_check"))
-        if not (is_html_page and (tz_on or hw_on)):
+        if not (is_html_page and bool(settings.get("browser_tz_check")) and tz_wl):
             return False
         env = self.read_signed_cookie(ENV_COOKIE)
         env_tz = str(env.get("tz", ""))
-        # 需要探针数据但没有 → 出探针页（升级前签发的旧 cookie 无 tp/gl 字段，重新收集一次）
-        if tz_on and not env_tz:
+        if not env_tz:
             self.client_probe_page(domain)
             return True
-        if hw_on and ("tp" not in env or "gl" not in env):
-            self.client_probe_page(domain)
+        if env_tz not in tz_wl and env_tz.split("/")[0] not in tz_wl:
+            ctype, _ = classify_client(ua_text)
+            STORE.record_event(
+                domain["domain"], "rejected", ip, ua_text, path or "/", ctype, "browser_tz",
+            )
+            self.block_redirect("browser_tz")
             return True
-        ctype, _ = classify_client(ua_text)
-        reasons = []
-        if tz_on:
-            if env_tz not in tz_wl and env_tz.split("/")[0] not in tz_wl:
-                reasons.append("browser_tz")
-        if hw_on:
-            tp = env.get("tp")
-            if tp is not None:
-                if ctype == CLIENT_IOS and int(tp) != 5:
-                    reasons.append("hw_touch")
-                if ctype == CLIENT_ANDROID and int(tp) == 0:
-                    reasons.append("hw_touch")
-            gl = str(env.get("gl", "")).lower()
-            if "swiftshader" in gl or "llvmpipe" in gl:
-                reasons.append("hw_gl")
-        if not reasons:
-            return False
-        STORE.record_event(
-            domain["domain"], "rejected", ip, ua_text, path or "/", ctype, ",".join(reasons),
-        )
-        self.block_redirect(",".join(reasons))
-        return True
+        return False
 
     def send_resolved_public(self, ctx: dict, path: str, settings: dict):
         file_path = ctx["file_path"]
