@@ -341,6 +341,39 @@ if [[ "$HEALTH_CODE" != "200" ]]; then
 fi
 log "健康检查通过（HTTP $HEALTH_CODE）"
 
+# ------------------------------------------------------------------ 域名防红监测
+# 每 5 分钟自动检查落地/中转/分流域名是否被 Safe Browsing、Spamhaus、
+# SURBL、OpenPhish 判红；红的自动踢出 302 轮换和分流轮换。
+log "安装域名防红监测（redcheck）..."
+install -d -m 0755 /opt/redcheck /var/www/redcheck
+install -m 0644 "$SOURCE_DIR/tools/redcheck/check_red.py" /opt/redcheck/check_red.py
+cat > /etc/systemd/system/redcheck.service <<'REDCHECK_UNIT'
+[Unit]
+Description=Gateway domain red-flag monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/redcheck/check_red.py
+REDCHECK_UNIT
+cat > /etc/systemd/system/redcheck.timer <<'REDCHECK_TIMER'
+[Unit]
+Description=Run gateway domain red-flag monitor every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+Unit=redcheck.service
+
+[Install]
+WantedBy=timers.target
+REDCHECK_TIMER
+systemctl daemon-reload
+systemctl enable --now redcheck.timer
+/usr/bin/python3 /opt/redcheck/check_red.py >/dev/null 2>&1 || true
+log "域名防红监测已启用（每 5 分钟自动检查）"
+
 SERVER_IP="$(curl -4fsS --max-time 5 https://api.ipify.org 2>/dev/null \
   || curl -4fsS --max-time 5 https://ifconfig.me 2>/dev/null || echo "")"
 [[ -n "$SERVER_IP" ]] || SERVER_IP="<服务器公网IP>"
