@@ -241,7 +241,6 @@ SETTINGS_DEFAULTS = {
     # UA 爬虫防护（2026-12-15 补后台 UI）
     "ua_rotation_check": True,
     "ua_rotation_window_hours": 24,
-    "ua_fake_check": True,
     "auto_ban_enabled": True,
     # 远控（yuankong）设备列表接口：用来把上线的设备和访客按 IP 对照起来
     "remote_url": "",
@@ -2189,7 +2188,7 @@ class Store:
             "browser_lang_check", "browser_lang_whitelist",
             "browser_tz_check", "browser_tz_whitelist",
             "rate_check_enabled", "rate_window_seconds", "rate_max_requests",
-            "ua_rotation_check", "ua_rotation_window_hours", "ua_fake_check", "auto_ban_enabled",
+            "ua_rotation_check", "ua_rotation_window_hours", "auto_ban_enabled",
             "remote_url", "remote_token", "device_match_window",
         }
         with self.connect() as db:
@@ -4676,23 +4675,6 @@ class Handler(BaseHTTPRequestHandler):
         pool.add(ua.lower())
         return len(pool) >= 2
 
-    def ua_version_conflict(self) -> bool:
-        """UA 内部 iOS 版本与 Safari Version 对不上 → 伪造设备。
-
-        真实 iPhone Safari 的 UA 中两个版本永远同主版本
-        （iPhone OS 18_6 ... Version/18.6）；爬虫拼装时经常写错
-        （iPhone OS 18_7 + Version/27.2）。只比 UA 内部两个数字，
-        不依赖当前最新版本，永不过时；不带 Version/ 的 WebView 不判。
-        """
-        ua = self.headers.get("User-Agent", "")
-        ios_match = re.search(r"iphone os ([\d_]+)", ua, re.I)
-        ver_match = re.search(r"version/([\d.]+)", ua, re.I)
-        if not ios_match or not ver_match:
-            return False
-        ios_major = ios_match.group(1).split("_")[0]
-        safari_major = ver_match.group(1).split(".")[0]
-        return bool(ios_major) and bool(safari_major) and ios_major != safari_major
-
     def guard_decision(self):
         # 黑名单 IP 直接短路：不查 IPRegistry、不算语言，省配额且零延迟拒绝
         ip_now = self.client_ip()
@@ -4714,9 +4696,6 @@ class Handler(BaseHTTPRequestHandler):
             window_hours = max(1, min(168, int(settings.get("ua_rotation_window_hours", 24) or 24)))
             if self.ua_rotation_hit(window_hours):
                 reasons.append("ua_rotation")
-        # UA 内部 iOS 版本与 Safari Version 对不上 = 伪造 UA（后台可关）
-        if settings.get("ua_fake_check", True) and self.ua_version_conflict():
-            reasons.append("ua_fake")
         is_android = "android" in ua
         is_ios = bool(re.search(r"iphone|ipad|ipod", ua) or ("macintosh" in ua and "mobile" in ua))
         is_mobile = is_android or is_ios or "mobile" in ua

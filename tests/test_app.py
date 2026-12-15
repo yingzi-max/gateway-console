@@ -895,14 +895,14 @@ class AppTest(unittest.TestCase):
         app.STORE.save_settings(values)
 
     def test_redirect_domain_runs_guard(self):
-        """中转域名也要过防护：矛盾 UA 打中转 → 403。"""
+        """中转域名也要过防护：爬虫 UA 打中转 → 403。"""
         self._make_redirect_domain("mid.example.com", "mid-project")
         self._base_blockless()
         request = urllib.request.Request(
             self.base + "/logo.gif",
             headers={
                 "Host": "mid.example.com",
-                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1",
+                "User-Agent": "curl/7.88.1",
                 "X-Forwarded-For": "203.0.113.31",
             },
         )

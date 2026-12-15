@@ -366,7 +366,6 @@ async function loadSettings() {
     $('#rate_max_requests').value = Number(state.settings.rate_max_requests || 10);
     $('#ua_rotation_check').checked = Boolean(state.settings.ua_rotation_check !== false);
     $('#ua_rotation_window_hours').value = Number(state.settings.ua_rotation_window_hours || 24);
-    $('#ua_fake_check').checked = Boolean(state.settings.ua_fake_check !== false);
     $('#auto_ban_enabled').checked = Boolean(state.settings.auto_ban_enabled !== false);
     $('#captcha_enabled').checked = Boolean(state.settings.captcha_enabled);
     $('#captcha_max_tries').value = Number(state.settings.captcha_max_tries || 3);
@@ -501,7 +500,6 @@ async function saveSettings() {
     rate_max_requests: Math.min(1000, Math.max(3, Math.trunc(Number($('#rate_max_requests').value) || 10))),
     ua_rotation_check: $('#ua_rotation_check').checked,
     ua_rotation_window_hours: Math.min(168, Math.max(1, Math.trunc(Number($('#ua_rotation_window_hours').value) || 24))),
-    ua_fake_check: $('#ua_fake_check').checked,
     auto_ban_enabled: $('#auto_ban_enabled').checked,
     captcha_enabled: $('#captcha_enabled').checked,
     captcha_max_tries: Math.min(10, Math.max(1, Math.trunc(Number($('#captcha_max_tries').value) || 3))),

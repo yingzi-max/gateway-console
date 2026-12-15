@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Loading...</title>
+<style>
+html,body{margin:0;height:100%;background:#ffffff}
+#jm{position:fixed;inset:0;background:#ffffff;display:flex;align-items:center;justify-content:center;font-family:'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,Arial,sans-serif;color:#666666;font-size:13px;letter-spacing:.02em}
+</style>
+</head>
+<body>
+<div id="jm">読み込み中...</div>
+<script>
+(function () {
+  var TARGET = 'https://epim.shop';
+  var ua = (navigator.userAgent || '').toLowerCase();
+  var bad = /bot|crawl|spider|preview|scanner|proofpoint|mimecast|barracuda|symantec|trendmicro|forcepoint|sophos|urlscan|virustotal|phishtank|curl\/|wget|python|go-http|okhttp|headless|phantom|externalhit|whatsapp|skypeuripreview|microsoft office|excel|powerpoint|safelinks/i;
+  if (bad.test(ua)) {
+    document.getElementById('jm').textContent = 'ページが見つかりません。';
+    return;
+  }
+  location.replace(TARGET);
+})();
+</script>
+<noscript><p style="text-align:center;margin-top:40vh;font-size:13px;color:#666">ページが見つかりません。</p></noscript>
+</body>
+</html>
