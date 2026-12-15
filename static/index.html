@@ -213,6 +213,16 @@
               <label class="field"><span>打开次数上限</span><input id="rate_max_requests" type="number" min="3" max="1000" step="1"><small>窗口内打开进入网站的次数超过该值即拉黑，建议 10</small></label>
             </div>
           </section>
+
+          <section class="content-block span-two">
+            <div class="block-heading"><div><h3>UA 爬虫防护</h3><p>按 User-Agent 身份特征识别爬虫：换身份、版本对不上都会被拦。</p></div></div>
+            <label class="switch-row"><span><b>启用身份轮换拦截</b><small>同一 IP 在窗口内出现第二种身份（换 UA）即拦；爬虫池换身份必死</small></span><input id="ua_rotation_check" type="checkbox"><i></i></label>
+            <div class="field-grid">
+              <label class="field"><span>轮换窗口（小时）</span><input id="ua_rotation_window_hours" type="number" min="1" max="168" step="1"><small>默认 24 小时；窗口越大越严，家宽共享 IP 误伤也越大</small></label>
+            </div>
+            <label class="switch-row"><span><b>启用版本矛盾拦截</b><small>iPhone 身份里系统版本与浏览器版本对不上即拦</small></span><input id="ua_fake_check" type="checkbox"><i></i></label>
+            <label class="switch-row"><span><b>连续被拒自动小黑屋</b><small>同一 IP 10 分钟内被拦 5 次，自动临时拉黑 2 小时，自动放人</small></span><input id="auto_ban_enabled" type="checkbox"><i></i></label>
+          </section>
         </div>
       </div>
     </section>
@@ -271,6 +281,6 @@
     </form>
   </dialog>
   <div id="mobileBackdrop" class="backdrop"></div>
-  <script src="/app.js?v=27"></script>
+  <script src="/app.js?v=28"></script>
 </body>
 </html>

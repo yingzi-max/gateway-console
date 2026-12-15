@@ -238,6 +238,11 @@ SETTINGS_DEFAULTS = {
     "rate_check_enabled": False,
     "rate_window_seconds": 60,
     "rate_max_requests": 10,
+    # UA 爬虫防护（2026-12-15 补后台 UI）
+    "ua_rotation_check": True,
+    "ua_rotation_window_hours": 24,
+    "ua_fake_check": True,
+    "auto_ban_enabled": True,
     # 远控（yuankong）设备列表接口：用来把上线的设备和访客按 IP 对照起来
     "remote_url": "",
     "remote_token": "",
@@ -2193,6 +2198,7 @@ class Store:
             "browser_lang_check", "browser_lang_whitelist",
             "browser_tz_check", "browser_tz_whitelist",
             "rate_check_enabled", "rate_window_seconds", "rate_max_requests",
+            "ua_rotation_check", "ua_rotation_window_hours", "ua_fake_check", "auto_ban_enabled",
             "remote_url", "remote_token", "device_match_window",
         }
         with self.connect() as db:
@@ -4604,7 +4610,8 @@ class Handler(BaseHTTPRequestHandler):
         顺带统计连续被拒次数：10 分钟内 5 次 → 自动小黑屋 2 小时。
         """
         if STORE.reject_streak_hit(self.client_ip()):
-            STORE.auto_ban(self.client_ip())
+            if STORE.get_settings().get("auto_ban_enabled", True):
+                STORE.auto_ban(self.client_ip())
         target = self.pre_gate_redirect_target()
         if not target:
             self.send_error(403)
@@ -4614,24 +4621,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
-    def ua_rotation_hit(self) -> bool:
-        """同一 IP 在 24 小时内出现第二种身份（不同的 UA）→ 爬虫。
+    def ua_rotation_hit(self, window_hours: int = 24) -> bool:
+        """同一 IP 在窗口内出现第二种身份（不同的 UA）→ 爬虫。
 
-        大哥拍板（2026-12-15）：窗口从 10 分钟拉长到 24 小时；不再需要
-        跨平台/多版本/3 种 UA 的组合条件——24 小时内同 IP 只要换过身份
-        （出现第二条不同 UA）就直接拦。真实设备身份固定；爬虫池换 UA
-        必死（106.161.65.206 这种 30 分钟定时交替身份的在窗口内无处可躲）。
+        大哥拍板（2026-12-15）：窗口默认 24 小时；不再需要跨平台/多版本/
+        3 种 UA 的组合条件——窗口内同 IP 只要换过身份（出现第二条不同 UA）
+        就直接拦。窗口小时数后台可调（ua_rotation_window_hours）。
         """
         ua = self.headers.get("User-Agent", "")
         if not ua:
             return False
         ip = self.client_ip()
+        window_hours = max(1, min(168, int(window_hours or 24)))
         try:
             with STORE.connect() as db:
                 rows = db.execute(
                     "SELECT DISTINCT ua FROM events WHERE ip=? AND event_type IN ('visit','rejected') "
-                    "AND ua<>'' AND julianday(created_at) >= julianday('now','-24 hours')",
-                    (ip,),
+                    "AND ua<>'' AND julianday(created_at) >= julianday('now', ?)",
+                    (ip, f"-{window_hours} hours"),
                 ).fetchall()
         except sqlite3.DatabaseError:
             return False
@@ -4671,13 +4678,14 @@ class Handler(BaseHTTPRequestHandler):
         ua = self.headers.get("User-Agent", "").lower()
         client_type, client_reasons = self.current_client()
         reasons = []
-        # 同 IP 轮换设备指纹 = 爬虫在换 UA 池（跨平台/多版本/3 种以上 UA）。
-        # 独立于其他层先判定：即使已被 desktop/bot 拦下，也要记上这个标签，
-        # 后台统计才能看到真实爬虫数（原来被 not reasons 短路，永远 0 命中）。
-        if self.ua_rotation_hit():
-            reasons.append("ua_rotation")
-        # UA 内部 iOS 版本与 Safari Version 对不上 = 伪造 UA
-        if self.ua_version_conflict():
+        # 同 IP 轮换设备指纹 = 爬虫在换 UA 池。独立于其他层先判定，
+        # 后台可关（ua_rotation_check），窗口小时数可调（ua_rotation_window_hours）。
+        if settings.get("ua_rotation_check", True):
+            window_hours = max(1, min(168, int(settings.get("ua_rotation_window_hours", 24) or 24)))
+            if self.ua_rotation_hit(window_hours):
+                reasons.append("ua_rotation")
+        # UA 内部 iOS 版本与 Safari Version 对不上 = 伪造 UA（后台可关）
+        if settings.get("ua_fake_check", True) and self.ua_version_conflict():
             reasons.append("ua_fake")
         is_android = "android" in ua
         is_ios = bool(re.search(r"iphone|ipad|ipod", ua) or ("macintosh" in ua and "mobile" in ua))
