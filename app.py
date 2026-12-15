@@ -563,59 +563,71 @@ def get_captcha_challenge(challenge_id: str):
 
 CAPTCHA_CSS = """
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
-html{background:#fff}
-body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,"Noto Sans JP",sans-serif;background:#fff;color:#1a1a1a;font-size:14px;line-height:1.8;-webkit-font-smoothing:antialiased}
-.gw-bar{height:4px;background:var(--gw-accent)}
-.gw-hd{border-bottom:1px solid var(--gw-line);padding:14px 20px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.gw-hd-org{font-size:13px;font-weight:500;color:var(--gw-accent);letter-spacing:.02em;white-space:nowrap}
-.gw-hd-sys{font-size:11.5px;color:var(--gw-muted);text-align:right;letter-spacing:.03em}
-.gw-wrap{padding:26px 20px 40px}
-.gw-doc{max-width:620px;margin:0 auto}
-.gw-notice{background:#f2f5f3;border-left:3px solid var(--gw-accent);padding:9px 13px;font-size:12px;color:#3d4a44;margin-bottom:30px}
-.gw-ttl{font-size:17px;font-weight:500;letter-spacing:.01em;margin-bottom:8px}
-.gw-ttl-rule{width:100%;height:1px;background:var(--gw-line);margin-bottom:22px}
-.gw-lead{font-size:13.5px;color:#333;margin-bottom:18px}
-.gw-lead strong{font-weight:500;color:var(--gw-accent)}
-.gw-steps{margin:0 0 26px;padding:0;list-style:none}
-.gw-step{display:flex;gap:10px;padding:11px 0;border-bottom:1px solid #e8ecea;align-items:flex-start}
-.gw-step:first-child{border-top:1px solid #e8ecea}
-.gw-step-no{flex-shrink:0;width:19px;height:19px;background:var(--gw-accent);color:#fff;font-size:11px;line-height:19px;text-align:center;margin-top:2px;font-variant-numeric:tabular-nums}
-.gw-step-tx{font-size:13px;color:#2b3330;line-height:1.75}
-.gw-step-tx b{font-weight:500;color:var(--gw-accent)}
-.gw-vhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
-.gw-vlabel{font-size:12.5px;color:#333;font-weight:500}
-.gw-vcount{font-size:12px;color:#5c6e66;font-variant-numeric:tabular-nums}
-.gw-grid{display:flex;gap:8px;margin-bottom:8px}
-.gw-cell{flex:1 1 0;max-width:92px;aspect-ratio:1/1;border:1px solid #9aa8a2;background:#fff;cursor:pointer;padding:0;position:relative;display:flex;align-items:center;justify-content:center;transition:background-color .12s,border-color .12s;-webkit-tap-highlight-color:transparent}
-.gw-cell img{width:100%;height:100%;object-fit:contain;padding:18%;pointer-events:none;display:block}
-.gw-cell.decoy{background:#f6f7f6;border-color:#c2cbc6}
-.gw-cell:hover{border-color:#5c6e66}
-.gw-cell.on{background:var(--gw-accent);border-color:var(--gw-accent)}
-.gw-cell.on img{filter:brightness(0) invert(1);opacity:.92}
-.gw-cell.decoy.on{background:#7d8a84;border-color:#7d8a84}
-.gw-cell:focus-visible{outline:2px solid var(--gw-accent);outline-offset:2px}
+html{background:#f5f5f7}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",
+  "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+  background:#f5f5f7;color:#1d1d1f;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;
+  padding:24px 16px;
+}
+.gw-card{width:100%;max-width:430px;background:#fff;border-radius:18px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(0,0,0,.05),0 14px 42px rgba(0,0,0,.07)}
+.gw-top{padding:40px 28px 8px;text-align:center}
+.gw-icon{width:76px;height:76px;margin:0 auto 22px;border-radius:22%;
+  background:linear-gradient(160deg,#4a97f2 0%,#0071e3 60%,#005ecb 100%);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 20px rgba(0,113,227,.30)}
+.gw-icon svg{width:38px;height:38px}
+.gw-ttl{font-size:17px;font-weight:700;letter-spacing:.01em;color:#1d1d1f;margin:0 0 4px;line-height:1.55}
+.gw-body{padding:24px 28px 28px}
+.gw-instr{font-size:14.5px;font-weight:600;color:#1d1d1f;line-height:1.6;text-align:center;margin:0 0 20px}
+.gw-vcount{font-size:12px;color:#86868b;font-variant-numeric:tabular-nums;text-align:center;margin-bottom:18px}
+.gw-grid{display:flex;gap:9px;margin-bottom:12px}
+.gw-cell{flex:1 1 0;aspect-ratio:1/1;border:1.5px solid #d2d2d7;background:#fff;border-radius:14px;
+  cursor:pointer;padding:0;position:relative;display:flex;align-items:center;justify-content:center;
+  transition:transform .15s ease,border-color .15s ease,background-color .15s ease,box-shadow .15s ease;
+  -webkit-tap-highlight-color:transparent}
+.gw-cell img{width:52%;height:52%;object-fit:contain;pointer-events:none;display:block}
+.gw-cell:active{transform:scale(.96)}
+.gw-cell:hover{border-color:#0071e3}
+.gw-cell.on{border-color:#0071e3;background:rgba(0,113,227,.07);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.gw-cell.on::after{content:"✓";position:absolute;top:-7px;right:-7px;width:21px;height:21px;border-radius:50%;
+  background:#0071e3;color:#fff;font-size:13px;line-height:21px;text-align:center;font-weight:700}
+.gw-cell:focus-visible{outline:2px solid #0071e3;outline-offset:2px}
 .gw-cell[disabled]{cursor:not-allowed}
-.gw-vnote{font-size:11.5px;color:var(--gw-muted);margin-bottom:24px}
-.gw-act{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:18px;border-top:1px solid #e8ecea}
-.gw-act-tx{font-size:12px;color:var(--gw-muted);line-height:1.7}
-.gw-btn{flex-shrink:0;min-width:108px;padding:10px 20px;background:#c8cfcb;color:#fff;border:none;border-radius:0;font-size:13px;font-weight:500;letter-spacing:.08em;cursor:not-allowed;font-family:inherit;transition:background-color .18s}
-.gw-btn.ready{background:var(--gw-accent);cursor:pointer}
-.gw-btn.ready:hover,.gw-btn.ready:active{background:var(--gw-accent-dark)}
-.gw-msg{margin-top:16px;padding:11px 13px;font-size:12.5px;line-height:1.7;display:none;border-left:3px solid}
+.gw-btn{width:100%;height:50px;background:#e8e8ed;color:#86868b;border:none;border-radius:12px;
+  font-size:16px;font-weight:600;letter-spacing:.05em;cursor:not-allowed;font-family:inherit;
+  transition:background-color .18s ease,color .18s ease,transform .12s ease}
+.gw-btn.ready{background:#0071e3;color:#fff;cursor:pointer}
+.gw-btn.ready:hover{background:#0077ed}
+.gw-btn.ready:active{transform:scale(.985)}
+.gw-msg{margin-top:14px;padding:12px 15px;font-size:13px;line-height:1.6;display:none;border-radius:10px;text-align:center}
 .gw-msg.show{display:block}
-.gw-msg.ok{background:#f2f6f4;border-color:var(--gw-accent);color:#1a3d2e}
-.gw-msg.err{background:#fbf4f3;border-color:var(--gw-error);color:#7a2626}
-.gw-banner{margin:0 0 18px;padding:10px 13px;font-size:12.5px;line-height:1.7;border-left:3px solid}
-.gw-banner-error{background:#fbf4f3;border-color:var(--gw-error);color:#7a2626}
-.gw-spin{display:none;align-items:center;gap:8px;margin-top:14px;font-size:12px;color:var(--gw-muted)}
+.gw-msg.ok{background:#e8f5ec;color:#1d6b38}
+.gw-msg.err{background:#fbeaea;color:#a3261e}
+.gw-banner{margin:0 0 18px;padding:12px 15px;font-size:13px;line-height:1.6;border-radius:10px;text-align:center}
+.gw-banner-error{background:#fbeaea;color:#a3261e}
+.gw-spin{display:none;align-items:center;justify-content:center;gap:9px;margin-top:14px;font-size:13px;color:#6e6e73}
 .gw-spin.on{display:flex}
-.gw-ring{width:13px;height:13px;border:1.5px solid #dfe4e1;border-top-color:var(--gw-accent);border-radius:50%;animation:gw-sp .8s linear infinite}
+.gw-ring{width:15px;height:15px;border:2px solid #e3e3e8;border-top-color:#0071e3;border-radius:50%;animation:gw-sp .8s linear infinite}
 @keyframes gw-sp{to{transform:rotate(360deg)}}
-.gw-ft{border-top:1px solid var(--gw-line);margin-top:32px;padding:16px 0 0;font-size:11px;color:#8a9490;line-height:1.9}
-@media (max-width:560px){.gw-wrap{padding:20px 16px 32px}.gw-hd{padding:12px 16px;flex-direction:column;gap:2px;align-items:flex-start}.gw-hd-sys{text-align:left}.gw-cell{max-width:100%}}
-@media (max-width:400px){body{font-size:13.5px}.gw-wrap{padding:18px 14px 28px}.gw-hd{padding:11px 14px}.gw-ttl{font-size:16px}.gw-lead{font-size:13px}.gw-step{padding:10px 0}.gw-step-tx{font-size:12.5px}.gw-grid{gap:6px}.gw-cell img{padding:15%}.gw-btn{min-width:96px;padding:10px 16px;font-size:12.5px}}
-@media (max-width:340px){.gw-wrap{padding:16px 11px 24px}.gw-grid{gap:5px}.gw-cell img{padding:13%}.gw-act{gap:10px}.gw-btn{min-width:88px;padding:9px 14px;letter-spacing:.05em}.gw-ft{font-size:10.5px}}
-@media (max-width:320px){.gw-wrap{padding:14px 9px 22px}.gw-grid{gap:4px}.gw-cell img{padding:11%}.gw-vhead{gap:6px}.gw-act{flex-direction:column;align-items:stretch}.gw-btn{width:100%}}
+.gw-ft{padding:16px 28px 22px;border-top:1px solid #f0f0f2;text-align:center;font-size:12px;color:#86868b}
+@media (max-width:560px){
+  .gw-top{padding-top:34px}
+  .gw-icon{width:68px;height:68px;margin-bottom:18px}
+  .gw-icon svg{width:34px;height:34px}
+  .gw-ttl{font-size:16px}
+  .gw-body{padding:24px 22px 26px}
+  .gw-grid{gap:7px}
+}
+@media (max-width:360px){
+  body{padding:14px 10px}
+  .gw-body{padding:20px 16px 22px}
+  .gw-grid{gap:6px}
+  .gw-cell{border-radius:12px}
+  .gw-btn{height:48px;font-size:15px}
+}
 """
 
 CAPTCHA_JS = """
@@ -704,46 +716,33 @@ CAPTCHA_HTML = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>セキュリティ確認</title>
+<title>あなたがロボットではないことを確認してください</title>
 <style>
-:root{--gw-accent:__ACCENT__;--gw-accent-dark:__ACCENT_DARK__;--gw-line:#b9c2bd;--gw-ink:#1a1a1a;--gw-muted:#6b7671;--gw-error:#a33232}
 __CSS__
 </style>
 </head>
 <body>
-<div class="gw-bar"></div>
-<header class="gw-hd">
-<div class="gw-hd-org">セキュリティ認証</div>
-<div class="gw-hd-sys">自動操作対策</div>
-</header>
-<main class="gw-wrap">
-<div class="gw-doc">
-<div class="gw-notice">本ページは自動操作から保護されています。確認のうえ、引き続き操作を進めてください。</div>
-<h1 class="gw-ttl">セキュリティ確認</h1>
-<div class="gw-ttl-rule"></div>
+<div class="gw-card">
+<div class="gw-top">
+<div class="gw-icon" aria-hidden="true">
+<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12 3l7 2.8v5.4c0 4.6-3 8.2-7 9.8-4-1.6-7-5.2-7-9.8V5.8L12 3z"/>
+<path d="M9.2 12.1l2 2 3.8-4.1"/>
+</svg>
+</div>
+<h1 class="gw-ttl">あなたがロボットではないことを確認してください</h1>
+</div>
+<div class="gw-body">
+<p class="gw-instr">盾のアイコンをすべてタップしてください</p>
 __BANNER__
-<p class="gw-lead">続行するためには、本人が操作していることを確認する必要があります。以下の手順で、自動程序ではなくご本人による操作であることを確認してください。</p>
-<ol class="gw-steps">
-<li class="gw-step"><div class="gw-step-no">1</div><div class="gw-step-tx">表示されている <b>盾のアイコン</b> をすべて選択してください。</div></li>
-<li class="gw-step"><div class="gw-step-no">2</div><div class="gw-step-tx">選択後、<b>確認する</b> ボタンを押してください。</div></li>
-<li class="gw-step"><div class="gw-step-no">3</div><div class="gw-step-tx">確認が完了したら、自動的に元の画面に戻ります。</div></li>
-</ol>
-<div class="gw-vhead">
-<div class="gw-vlabel">盾のアイコンを選択してください</div>
-<div class="gw-vcount">選択 <span id="gwSel">0</span> / <span id="gwNeed">__NEED__</span> 個<span id="gwTries">__TRIES_NOTE__</span></div>
-</div>
 <div class="gw-grid" id="gwGrid">__CELLS__</div>
-<div class="gw-vnote">盾以外のアイコンは選択できません。誤って選択した場合は、もう一度やり直してください。</div>
-<div class="gw-act">
-<div class="gw-act-tx">選択が完了したら、右のボタンを押してください。<br>操作には最大 __TRIES__ 回まで試すことができます。</div>
+<div class="gw-vcount">選択 <span id="gwSel">0</span> / <span id="gwNeed">__NEED__</span> 個<span id="gwTries">__TRIES_NOTE__</span></div>
 <button class="gw-btn" id="gwBtn">確 認 す る</button>
-</div>
 <div class="gw-msg" id="gwMsg" role="status" aria-live="polite"></div>
 <div class="gw-spin" id="gwSpin"><div class="gw-ring"></div><span>確認中です。しばらくお待ちください。</span></div>
-<footer class="gw-ft">確認結果はセキュリティ審査として記録されます。
-<div>ご不明な点はサポート窓口までお問い合わせください。</div></footer>
 </div>
-</main>
+<footer class="gw-ft">自動操作対策により保護されています</footer>
+</div>
 <script>
 __JS__
 </script>
@@ -986,13 +985,7 @@ def build_captcha_page(challenge: dict, template_slug: str, error: str = "", tri
     Placeholders are plain token replacement so the CSS/JS blocks keep their
     own braces without escaping.
     """
-    if template_slug in CAPTCHA_SKINS:
-        return build_skin_captcha_page(
-            CAPTCHA_SKINS[template_slug], challenge, template_slug,
-            error=error, tries_left=tries_left,
-            verify_url=verify_url, go_url=go_url, prefix=prefix,
-        )
-    theme = CAPTCHA_THEMES.get(template_slug, CAPTCHA_DEFAULT_THEME)
+    # 人机验证对所有前台统一外观（Apple 风格），不随模板皮肤/主题变化。
     cells = "".join(
         '<button type="button" class="cell{decoy}" data-index="{index}" '
         'aria-label="マス {number}" data-type="{kind}">'
@@ -1016,8 +1009,6 @@ def build_captcha_page(challenge: dict, template_slug: str, error: str = "", tri
 
     page = CAPTCHA_HTML
     for key, value in [
-        ("__ACCENT__", theme["accent"]),
-        ("__ACCENT_DARK__", theme["accent_dark"]),
         ("__CSS__", CAPTCHA_CSS),
         ("__BANNER__", banner),
         ("__NEED__", str(need)),
