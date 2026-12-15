@@ -3553,18 +3553,46 @@ class Handler(BaseHTTPRequestHandler):
                 return "https://" + d + "/logo.gif"
         return "https://" + landing[0] + "/logo.gif"
 
-    def redirect_hop(self):
-        """中转域名（role=redirect）：不做任何页面逻辑，直接 302 到当前健康落地域名。"""
-        target = self.active_landing()
+    def serve_redirect_entry(self, domain):
+        """中转域名（role=redirect）：全套防护 + 人机验证，通过后按客户端分流。
+
+        大哥定稿（2026-12-15）：中转是第一道门——防护和验证都在这做；
+        过了按设备分流（配了地址直接送走），没分流的跳当前健康落地域名。
+        任何路径都视为入口访问，爬虫打什么路径都过不了这关。
+        """
+        settings = STORE.get_settings()
+        entry = str(domain.get("frontend_entry") or "logo.gif").lstrip("/")
+        ctx = {"is_html_page": True, "is_document": True, "relative": entry}
+        if self.gate_access("/" + entry, domain, ctx, settings):
+            return
+        # 防护 + 验证通过 → 分流
+        client_type, _ = self.current_client()
+        target, rule = self.resolve_enter_split(client_type, settings)
+        pending = getattr(self, "_pending_visit", None)
+        if pending:
+            self._pending_visit = None
+        if target:
+            if pending:
+                STORE.record_event(domain["domain"], "visit", pending[0], pending[1], "split→" + target, pending[3])
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Gateway-Rule", rule)
+            self.end_headers()
+            return
+        # 没配分流地址 → 跳当前健康落地域名
+        landing = self.active_landing()
+        if pending:
+            STORE.record_event(domain["domain"], "visit", pending[0], pending[1], "hop→" + landing, pending[3])
         self.send_response(302)
-        self.send_header("Location", target)
+        self.send_header("Location", landing)
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
     def handle_bound_domain_get(self, path, query, public_domain):
         """绑定了域名的 Host：只放行验证入口和前台资源，后台 API 一律不暴露。"""
         if public_domain.get("role") == "redirect":
-            return self.redirect_hop()
+            return self.serve_redirect_entry(public_domain)
         if path.startswith("/captcha/"):
             return self.route_captcha(path, query)
         if path == "/flow/login":
@@ -4334,9 +4362,13 @@ class Handler(BaseHTTPRequestHandler):
 
         验证关闭时直接放行；爬虫在更前面的 guard 层已被 302/403 处理，
         这里的 bot 分支只是防御纵深（万一未来 guard 放行爬虫）。
+        大哥定稿（2026-12-15）：验证只在中转域名（role=redirect）做，
+        落地页（role=landing）只做防护不弹验证。
         """
         settings = STORE.get_settings()
         if not settings.get("captcha_enabled"):
+            return True
+        if domain.get("role") == "landing":
             return True
         client_type, _ = self.current_client()
         if client_type == CLIENT_BOT:

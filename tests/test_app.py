@@ -874,6 +874,122 @@ class AppTest(unittest.TestCase):
             ).fetchone()
         self.assertIsNotNone(row)
 
+    # ---- 2026-12-15 大哥定稿：中转域名 = 防护+验证+分流；落地页只防护不验证 ----
+
+    def _make_redirect_domain(self, domain: str, slug: str):
+        public_root = Path(self.temp.name) / slug
+        public_root.mkdir(parents=True, exist_ok=True)
+        (public_root / "logo.gif").write_text("<html><body>ok</body></html>", encoding="utf-8")
+        project_id = app.STORE.add_project(slug, slug, str(public_root))
+        app.STORE.add_domain(domain, 80, project_id, "logo.gif", "redirect")
+
+    def _base_blockless(self, extra=None):
+        values = {
+            "block_desktop": False, "block_ios": False, "block_android": False,
+            "ipregistry_enabled": False, "country_whitelist": "", "country_blacklist": "",
+            "redirect_links": [], "redirect_url": "", "client_redirect_enabled": False,
+            "browser_tz_check": False, "browser_tz_whitelist": [],
+            "captcha_enabled": False,
+        }
+        values.update(extra or {})
+        app.STORE.save_settings(values)
+
+    def test_redirect_domain_runs_guard(self):
+        """中转域名也要过防护：矛盾 UA 打中转 → 403。"""
+        self._make_redirect_domain("mid.example.com", "mid-project")
+        self._base_blockless()
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={
+                "Host": "mid.example.com",
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1",
+                "X-Forwarded-For": "203.0.113.31",
+            },
+        )
+        blocked = False
+        try:
+            with self.opener.open(request):
+                pass
+        except urllib.error.HTTPError as error:
+            blocked = error.code == 403
+        self.assertTrue(blocked)
+
+    def test_redirect_domain_split_to_client_pool(self):
+        """中转域名验证通过后按客户端分流：iOS → 池地址。"""
+        self._make_redirect_domain("mid2.example.com", "mid2-project")
+        self._base_blockless({
+            "client_redirect_enabled": True,
+            "client_redirect_rules": {
+                "ios": {"urls": ["https://pool-target.example/"], "limit": 0},
+            },
+        })
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, new):
+                return None
+        click_opener = urllib.request.build_opener(NoRedirect())
+        request = urllib.request.Request(
+            self.base + "/whatever-path",
+            headers={
+                "Host": "mid2.example.com",
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+                "X-Forwarded-For": "203.0.113.32",
+            },
+        )
+        try:
+            click_opener.open(request)
+        except urllib.error.HTTPError as error:
+            self.assertEqual(error.code, 302)
+            self.assertEqual(error.headers["Location"], "https://pool-target.example/")
+
+    def test_redirect_domain_falls_back_to_landing(self):
+        """中转域名没有该客户端的分流地址 → 302 到健康落地域名。"""
+        self._make_redirect_domain("mid3.example.com", "mid3-project")
+        landing_root = Path(self.temp.name) / "land3-project"
+        landing_root.mkdir(parents=True, exist_ok=True)
+        (landing_root / "logo.gif").write_text("<html><body>landing</body></html>", encoding="utf-8")
+        project_id = app.STORE.add_project("land3", "land3-project", str(landing_root))
+        app.STORE.add_domain("land3.example.com", 80, project_id, "logo.gif", "landing")
+        self._base_blockless({"client_redirect_enabled": False})
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, new):
+                return None
+        click_opener = urllib.request.build_opener(NoRedirect())
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={
+                "Host": "mid3.example.com",
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+                "X-Forwarded-For": "203.0.113.33",
+            },
+        )
+        try:
+            click_opener.open(request)
+        except urllib.error.HTTPError as error:
+            self.assertEqual(error.code, 302)
+            self.assertIn("land3.example.com", error.headers["Location"])
+
+    def test_landing_skips_captcha(self):
+        """开启验证时：落地页不弹验证直接发页面；中转域名弹验证页。"""
+        self._make_public("land4.example.com", "land4-project")
+        self._make_redirect_domain("mid4.example.com", "mid4-project")
+        self._base_blockless({"captcha_enabled": True})
+        ios_ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
+        # 落地页：直接放行页面（不弹验证）
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={"Host": "land4.example.com", "User-Agent": ios_ua, "X-Forwarded-For": "203.0.113.34"},
+        )
+        with self.opener.open(request) as response:
+            self.assertEqual(response.status, 200)
+        # 中转域名：弹验证页（captcha 页面 HTML 含盾牌提示）
+        request = urllib.request.Request(
+            self.base + "/logo.gif",
+            headers={"Host": "mid4.example.com", "User-Agent": ios_ua, "X-Forwarded-For": "203.0.113.35"},
+        )
+        with self.opener.open(request) as response:
+            html = response.read().decode()
+        self.assertIn("captcha", html.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
