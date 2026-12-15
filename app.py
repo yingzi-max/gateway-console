@@ -3590,11 +3590,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def handle_bound_domain_get(self, path, query, public_domain):
-        """绑定了域名的 Host：只放行验证入口和前台资源，后台 API 一律不暴露。"""
-        if public_domain.get("role") == "redirect":
-            return self.serve_redirect_entry(public_domain)
+        """绑定了域名的 Host：只放行验证入口和前台资源，后台 API 一律不暴露。
+
+        /captcha/* 必须排在 redirect 分流之前：中转域名上弹出的验证页，
+        其盾牌图标（/captcha/security.png）与验证成功后的跳转
+        （/captcha/go/<token>）都发向中转域名自身，若先走
+        serve_redirect_entry 会拿 HTML 当图片或把 go 请求再次分流转走，
+        图标裂图、验证通过后无法落回。
+        """
         if path.startswith("/captcha/"):
             return self.route_captcha(path, query)
+        if public_domain.get("role") == "redirect":
+            return self.serve_redirect_entry(public_domain)
         if path == "/flow/login":
             return self.flow_login()
         if path in ("/track/visit", "/track/click"):
