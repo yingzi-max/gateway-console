@@ -5,6 +5,28 @@ const CLIENT_TYPES = ['bot', 'ios', 'android', 'desktop', 'unknown', 'ua_rotatio
 /* 进入时分流只作用于真人客户端；爬虫走下方「爬虫专用跳转」，不在此列表 */
 const CLIENT_SPLIT_TYPES = ['ios', 'android', 'desktop', 'unknown'];
 const CLIENT_LABELS = { bot: '爬虫/自动化', ios: 'iOS 设备', android: 'Android 设备', desktop: '电脑端', unknown: '未知客户端', ua_rotation: 'UA轮换爬虫' };
+/* 拦截原因中文化：数据中心访问日志的 reason 列按此表翻译，未收录的显示原文 */
+const EVENT_REASON_LABELS = {
+  blacklist: '黑名单', rate_limit: '频率超限', auto_ban: '自动小黑屋',
+  ua_rotation: 'UA轮换', ua_fake: '伪造UA', bot: '爬虫特征',
+  desktop: '电脑端拦截', ios: 'iOS拦截', android: 'Android拦截',
+  browser_lang: '语言不符', browser_tz: '时区不符',
+  country_not_allowed: '国家不在白名单', country_blocked: '国家黑名单',
+  'network:proxy': '代理IP', 'network:vpn': 'VPN', 'network:anonymous': '匿名网络',
+  'network:relay': '中继IP', 'network:cloud': '机房IP',
+  'threat:threat': '威胁情报', 'threat:abuser': '滥用者', 'threat:attacker': '攻击者',
+  'threat:bogon': '保留地址', 'threat:tor': 'Tor网络',
+  ipregistry_unavailable: 'IP情报不可用', flow: '流程门禁',
+  ua_missing: '无UA', ua_mobile_generic: '泛移动UA', ua_unrecognized: '无法识别UA',
+};
+const reasonText = (r) => String(r || '').split(',').map((x) => {
+  const t = x.trim();
+  if (!t) return '';
+  if (EVENT_REASON_LABELS[t]) return EVENT_REASON_LABELS[t];
+  const m = t.match(/^ua_bot:(.*)$/);
+  if (m) return `爬虫特征(${m[1]})`;
+  return t;
+}).filter(Boolean).join('、');
 const CLIENT_PRESETS = [
   { label: 'iPhone', ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
   { label: 'Android', ua: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' },
@@ -215,7 +237,7 @@ async function loadEvents() {
     const eventLabels = { visit: '访问', click: '跳转', rejected: '拒绝' };
     $('#eventsBody').innerHTML = data.items.length ? data.items.map(item => {
       const client = item.client_type || 'unknown';
-      return `<tr><td>#${item.id}</td><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.domain)}</td><td><span class="event-type ${item.event_type}">${eventLabels[item.event_type] || escapeHtml(item.event_type)}</span></td><td><span class="client-tag tag-${escapeHtml(client)}">${escapeHtml(CLIENT_LABELS[client] || client)}</span></td><td>${escapeHtml(item.reason || '-')}</td><td>${escapeHtml(item.ip)}</td><td class="ua" title="${escapeHtml(item.ua)}">${escapeHtml(item.ua || '-')}</td></tr>`;
+      return `<tr><td>#${item.id}</td><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.domain)}</td><td><span class="event-type ${item.event_type}">${eventLabels[item.event_type] || escapeHtml(item.event_type)}</span></td><td><span class="client-tag tag-${escapeHtml(client)}">${escapeHtml(CLIENT_LABELS[client] || client)}</span></td><td>${escapeHtml(reasonText(item.reason) || '-')}</td><td>${escapeHtml(item.ip)}</td><td class="ua" title="${escapeHtml(item.ua)}">${escapeHtml(item.ua || '-')}</td></tr>`;
     }).join('') : '<tr><td colspan="8" style="text-align:center;padding:35px;color:#92959e">暂无符合条件的访问记录</td></tr>';
   } catch (error) { toast(error.message, true); }
 }
